@@ -221,11 +221,14 @@
         FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(3840,134),FSlateLayoutTransform(FVector2D(0,0))),White,ESlateDrawEffect::None,FLinearColor(0,0,0,Alpha));
         FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(3840,134),FSlateLayoutTransform(FVector2D(0,2026))),White,ESlateDrawEffect::None,FLinearColor(0,0,0,Alpha));
         // Títulos.
-        const FString Kicker=FString::Printf(TEXT("TURNO %d · ESTÁS MIRANDO"),FMath::Max(1,Duel.Turn));
+        // En tu propio disparo no estás "mirando": la cabecera lo dice.
+        const FString Kicker=FString::Printf(TEXT("TURNO %d · %s"),FMath::Max(1,Duel.Turn),Att==LocalPlayer?TEXT("TU DISPARO"):TEXT("ESTÁS MIRANDO"));
         const FSlateFontInfo KF=SpacedBarlow(41,700);const FVector2D KS=Measure(Kicker,KF);
         TextAt(G,E,L+3,Kicker,KF,FVector2D(1920-KS.X*.5f,166),Hex(TEXT("D9B48A"),Alpha));
         const FString Title=SpectatorTitle(Def,Att);
-        float TPx=144;FSlateFontInfo TF=Pirata(TPx);while(TPx>80&&Measure(Title,TF).X>2300){TPx-=6;TF=Pirata(TPx);}
+        // Con el panel de objetivos (x 2832) el título centrado no puede pasar de ~1740 px o queda tapado.
+        const float TitleMaxW=SpectatorRows().Num()>=2?2*(2832.f-40.f-1920.f):2300.f;
+        float TPx=144;FSlateFontInfo TF=Pirata(TPx);while(TPx>72&&Measure(Title,TF).X>TitleMaxW){TPx-=4;TF=Pirata(TPx);}
         GlowText(G,E,L+3,Title,TF,1920,166+KS.Y+2,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),8,Hex(TEXT("D8402A")),12,Alpha);
         // Bala revelada: 624 x 864, girada −3° (la textura lleva margen para el brillo: 768 → 928).
         const int32 Type=FMath::Clamp(Duel.BulletType,0,9);
@@ -312,13 +315,15 @@
         // Tu retrato en círculo con aro latón.
         const FVector2D PC(Panel.Min.X+150,Panel.GetCenter().Y);const int32 Mine=FMath::Clamp(LocalCast,0,4);
         FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(236,236),FSlateLayoutTransform(PC-FVector2D(118,118))),&CircleBrush,ESlateDrawEffect::None,Hex(TEXT("1B0D09"),Alpha));
+        // Eliminado: retrato en gris y el panel lo dice, en vez de "Sin respuestas posibles".
+        const bool bOut=!Duel.Alive(LocalPlayer);
         if(PortraitBrushes.IsValidIndex(Mine)&&PortraitBrushes[Mine].GetResourceObject())
-            FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(220,220),FSlateLayoutTransform(PC-FVector2D(110,110))),&PortraitBrushes[Mine],ESlateDrawEffect::None,FLinearColor(1,1,1,Alpha));
-        SignalCircle(G,E,L+3,PC,114,Hex(TEXT("E8B84A"),Alpha),7.f);
-        const TArray<int32> Big=SpectatorPlayable();
+            FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(220,220),FSlateLayoutTransform(PC-FVector2D(110,110))),&PortraitFor(Mine,bOut),ESlateDrawEffect::None,FLinearColor(1,1,1,Alpha));
+        SignalCircle(G,E,L+3,PC,114,bOut?Hex(TEXT("8A6A3E"),Alpha):Hex(TEXT("E8B84A"),Alpha),bOut?4.f:7.f);
+        const TArray<int32> Big=bOut?TArray<int32>():SpectatorPlayable();
         if(Big.IsEmpty())
         {
-            const FString T=TEXT("Sin respuestas posibles");const FSlateFontInfo F=Barlow(56,600);const FVector2D S=Measure(T,F);
+            const FString T=bOut?FString(CastInfo(Mine).bFeminine?TEXT("Estás eliminada · solo miras"):TEXT("Estás eliminado · solo miras")):FString(TEXT("Sin respuestas posibles"));const FSlateFontInfo F=Barlow(56,600);const FVector2D S=Measure(T,F);
             TextAt(G,E,L+2,T,F,FVector2D((Panel.Min.X+300+Panel.Max.X)*.5f-S.X*.5f,Panel.GetCenter().Y-S.Y*.5f),Hex(TEXT("D9C3A0"),Alpha));
         }
         else

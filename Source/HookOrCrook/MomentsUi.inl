@@ -98,19 +98,19 @@
     }
     void DefenseChips(FString& Damage,FString& Stops) const
     {
-        if(Duel.bSecondary){Damage=TEXT("DAÑO DIRIGIDO");Stops=TEXT("REDIRIGIR");return;}
-        if(Duel.bSnakeDamage){Damage=TEXT("DAÑO DE VENENO");Stops=TEXT("ESQUIVAR");return;}
+        if(Duel.bSecondary){Damage=TEXT("DAÑO DIRIGIDO");Stops=TEXT("SE EVITA: REDIRIGIR");return;}
+        if(Duel.bSnakeDamage){Damage=TEXT("DAÑO DE VENENO");Stops=TEXT("SE EVITA: ESQUIVAR");return;}
         switch(Duel.BulletType)
         {
-        case 0:case 3:case 4:Damage=TEXT("DAÑO NORMAL");Stops=TEXT("BLOQUEAR · ESQUIVAR · REDIRIGIR");return;
-        case 1:Damage=TEXT("DAÑO PERFORANTE");Stops=TEXT("ESQUIVAR · REDIRIGIR");return;
+        case 0:case 3:case 4:Damage=TEXT("DAÑO NORMAL");Stops=TEXT("SE EVITA: BLOQUEAR · ESQUIVAR · REDIRIGIR");return;
+        case 1:Damage=TEXT("DAÑO PERFORANTE");Stops=TEXT("SE EVITA: ESQUIVAR · REDIRIGIR");return;
         case 5:Damage=TEXT("ESTADO");break;
         case 6:Damage=TEXT("CURACIÓN");break;
         case 8:Damage=TEXT("ROBAR CARTA");break;
         case 9:Damage=TEXT("DESCARTAR CARTA");break;
         default:Damage=TEXT("SIN EFECTO");break;
         }
-        Stops=TEXT("REDIRIGIR");
+        Stops=TEXT("SE PUEDE REDIRIGIR");
     }
 
     // --- Dibujo común ---
@@ -179,8 +179,10 @@
         const FString Kicker=FString::Printf(TEXT("TURNO %d · VENTANA DE DEFENSA"),FMath::Max(1,Duel.Turn));
         const FSlateFontInfo KF=SpacedBarlow(43,700);const FVector2D KS=Measure(Kicker,KF);
         TextAt(G,E,L+3,Kicker,KF,FVector2D(1920-KS.X*.5f,82),Hex(TEXT("FF8A70"),Alpha));
-        const FString Title=Duel.bSnakeDamage?FString(TEXT("¡Te muerde la serpiente!")):Duel.Valid(Attacker)&&Attacker!=LocalPlayer?FString::Printf(TEXT("¡%s te dispara!"),CastInfo(CastOf(Attacker)).Name):FString(TEXT("¡Te alcanza el disparo!"));
-        GlowText(G,E,L+3,Title,Pirata(173),1920,82+KS.Y+4,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),10,Hex(TEXT("D8402A")),18,Alpha);
+        // Un disparo desviado (Switcheroo, Return to Sender…) lo envía otro: el título nombra a quien lo desvió.
+        const FString Title=Duel.bSnakeDamage?FString(TEXT("¡Te muerde la serpiente!")):!Duel.bSecondary&&Duel.Sender!=INDEX_NONE&&Duel.Valid(Duel.Sender)&&Duel.Sender!=LocalPlayer?FString::Printf(TEXT("¡%s te desvía el disparo!"),CastInfo(CastOf(Duel.Sender)).Name):Duel.Valid(Attacker)&&Attacker!=LocalPlayer?FString::Printf(TEXT("¡%s te dispara!"),CastInfo(CastOf(Attacker)).Name):FString(TEXT("¡Te alcanza el disparo!"));
+        float TPx=173;FSlateFontInfo TF=Pirata(TPx);while(TPx>96&&Measure(Title,TF).X>2600){TPx-=5;TF=Pirata(TPx);}
+        GlowText(G,E,L+3,Title,TF,1920,82+KS.Y+4,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),10,Hex(TEXT("D8402A")),18,Alpha);
         // Bala revelada (768 x 1056, girada −3°; la textura lleva 80 de margen para el brillo).
         const int32 Type=FMath::Clamp(Duel.BulletType,0,9);
         if(BulletFaceBrushes[Type].GetResourceObject())
@@ -232,13 +234,19 @@
         SignalCircle(G,E,L+7,RingC,60,Hex(TEXT("E8B84A"),Alpha),8);
         SignalIcon(G,E,L+7,RingC+FVector2D(0,-4),2,Hex(TEXT("F3E6CF"),Alpha),26);
         const bool Selected=MomentHasSelection();const bool SelOk=Selected&&CardPlayable(State.SelectedCard);
-        FString Hint=TEXT("Elige una defensa o recibe el daño");
+        // Sin daño pendiente (Reload!, Shocker!… o el daño ya evitado) no se habla de "recibir el daño".
+        FString Hint=DefensePendingDamage()?TEXT("Elige una defensa o recibe el daño"):TEXT("Puedes jugar una carta o dejar que la bala se resuelva");
         if(Selected&&!SelOk){const FString Reason=Duel.CardReason(LocalPlayer,State.SelectedCard);if(!Reason.IsEmpty())Hint=Reason;}
         else if(SelOk)Hint=FHookActionCardInfo::ForId(State.SelectedCard).Effect;
-        const FSlateFontInfo HF=Barlow(41,500);const float HX=RingC.X+67+29,HW=Panel.Max.X-38-HX;
-        TArray<FString> Lines=WrapWords(Hint,HF,HW);if(Lines.Num()>3)Lines.SetNum(3);
-        float HY=RingC.Y-Lines.Num()*25;
-        for(const FString& Line:Lines){TextAt(G,E,L+7,Line,HF,FVector2D(HX,HY),Hex(TEXT("F3E6CF"),Alpha));HY+=50;}
+        // El texto entero tiene que caber entre el borde del panel y el botón: se reduce la letra antes que cortarlo
+        // (Return to Sender quedaba en "En tu defensa," con el límite fijo de 3 líneas).
+        const float HX=RingC.X+67+29,HW=Panel.Max.X-38-HX,HTop=Panel.Min.Y+18,HBottom=MomentMainRect().Min.Y-14;
+        float HSize=41.f;FSlateFontInfo HF=Barlow(HSize,500);TArray<FString> Lines=WrapWords(Hint,HF,HW);
+        while(HSize>26.f&&Lines.Num()*HSize*1.22f>HBottom-HTop){HSize-=1.f;HF=Barlow(HSize,500);Lines=WrapWords(Hint,HF,HW);}
+        const float LineH=HSize*1.22f;const int32 MaxLines=FMath::Max(1,FMath::FloorToInt((HBottom-HTop)/LineH));
+        if(Lines.Num()>MaxLines){Lines.SetNum(MaxLines);Lines.Last()+=TEXT("…");}
+        float HY=FMath::Clamp(RingC.Y-Lines.Num()*LineH*.5f,HTop,HBottom-Lines.Num()*LineH);
+        for(const FString& Line:Lines){TextAt(G,E,L+7,Line,HF,FVector2D(HX,HY),Hex(TEXT("F3E6CF"),Alpha));HY+=LineH;}
         const FString TakeLabel=DefensePendingDamage()?FString(TEXT("Recibir 1 herida")):PrimaryLabel();
         auto Button=[&](const FBox2D& R,const FString& Label,const FSlateBrush& Normal,const FSlateBrush& Hover,bool bEnabled,FLinearColor TextColor,bool bPirata)
         {

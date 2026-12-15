@@ -39,6 +39,10 @@
     void TickAssistance(float Delta)
     {
         HoverReadTime=Hovered==PreviousHover?HoverReadTime+Delta:0;PreviousHover=Hovered;
+        // Eliminado y sin nada que decidir: confirmar el resultado del disparo no tiene opciones, así que no se le pide
+        // (salvo en avance manual). Solo toca la presentación; la regla de quién confirma sigue en el estado del duelo.
+        if(bDuel&&!bManualControl&&!Busy()&&!Duel.Alive(LocalPlayer)&&Duel.Phase==EHookDuelPhase::Result&&IsLocalDecision())
+        {AutoAdvanceWait+=Delta;if(AutoAdvanceWait>=.8f){AutoAdvanceWait=0;AdvanceDuel(LocalPlayer);}return;}
         if(!bDuel||Busy()||ReadingTable()||!FHookUiAdvancePolicy::CanAdvance(Duel,LocalPlayer,bManualControl)){AutoAdvanceWait=0;return;}
         AutoAdvanceWait+=Delta;
         if(AutoAdvanceWait>=.8f){AutoAdvanceWait=0;AdvanceDuel(LocalPlayer);}

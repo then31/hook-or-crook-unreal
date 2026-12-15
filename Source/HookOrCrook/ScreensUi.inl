@@ -46,32 +46,52 @@
         if(Subject==TEXT("Tu personaje"))return CastInfo(FMath::Clamp(LocalCast,0,4)).Name;
         return CastNames(Subject);
     }
-    // Qué lo eliminó: lo último del registro en ese turno (bala revelada, carta jugada o veneno).
+    // Qué lo eliminó, buscando hacia atrás en el registro de ese turno. Solo cuentan las fuentes de daño:
+    // Purrfect Payback jugado después de la bala, la bala revelada (si no hace daño y hubo Snakebite, Snakebite) o el veneno.
+    // Las cartas que no hacen daño (Outlawed, Trick Shot, Switcheroo, Peacemaker Peek…) se saltan: antes la caída
+    // se atribuía a la última carta jugada aunque no hubiera causado la herida.
+    static bool BulletNameDamages(const FString& Name)
+    {
+        for(int32 T=0;T<10;++T){const FHookBulletCardInfo& B=FHookBulletCardInfo::ForType(T);if(Name==B.Name)return FString(B.Type).StartsWith(TEXT("Daño"));}
+        return true;
+    }
+    static bool SplitPlayedCard(const FString& Text,FString& Who,FString& Card)
+    {
+        FString Rest;
+        if(!Text.Split(TEXT(" juega "),&Who,&Rest))return false;
+        Card=Rest;int32 Cut=INDEX_NONE;
+        for(const TCHAR* Sep:{TEXT(" → "),TEXT(" · "),TEXT(" » ")}){const int32 At=Rest.Find(Sep);if(At!=INDEX_NONE&&(Cut==INDEX_NONE||At<Cut))Cut=At;}
+        if(Cut!=INDEX_NONE)Card=Rest.Left(Cut);
+        Card.RemoveFromEnd(TEXT("."));
+        return true;
+    }
     FString FallCause() const
     {
+        FString Bullet,Snake;bool bBulletDamages=false;
         for(int32 I=Duel.Events.Num()-1;I>=0;--I)
         {
             const FHookMatchEvent& Ev=Duel.Events[I];
             if(Ev.Kind==TEXT("TURNO")||Ev.Kind==TEXT("PARTIDA"))break;
-            if(Ev.Kind==TEXT("VENENO"))return TEXT("Veneno");
+            if(Ev.Kind==TEXT("VENENO")&&Bullet.IsEmpty())return TEXT("Veneno");
             if(Ev.Kind==TEXT("ACCIÓN"))
             {
-                FString Who,Rest;
-                if(!Ev.Text.Split(TEXT(" juega "),&Who,&Rest))continue;
-                FString Card=Rest;int32 Cut=INDEX_NONE;
-                for(const TCHAR* Sep:{TEXT(" → "),TEXT(" · ")}){const int32 At=Rest.Find(Sep);if(At!=INDEX_NONE&&(Cut==INDEX_NONE||At<Cut))Cut=At;}
-                if(Cut!=INDEX_NONE)Card=Rest.Left(Cut);
-                return FString::Printf(TEXT("%s de %s"),*Card,*CastSubject(Who));
+                FString Who,Card;
+                if(!SplitPlayedCard(Ev.Text,Who,Card))continue;
+                if(Card==TEXT("Purrfect Payback")&&Bullet.IsEmpty())return FString::Printf(TEXT("%s de %s"),*Card,*CastSubject(Who));
+                if(Card==TEXT("Snakebite")&&Snake.IsEmpty())Snake=FString::Printf(TEXT("%s de %s"),*Card,*CastSubject(Who));
+                continue;
             }
-            if(Ev.Kind==TEXT("BALA"))
+            if(Ev.Kind==TEXT("BALA")&&Bullet.IsEmpty())
             {
                 FString Who,Name;
                 if(!Ev.Text.Split(TEXT(" revela "),&Who,&Name))continue;
                 Name.RemoveFromEnd(TEXT("."));
-                if(Name==TEXT("@#$%!")||Who==TEXT("Sleight of Hand"))return Name;
-                return FString::Printf(TEXT("%s de %s"),*Name,*CastSubject(Who));
+                bBulletDamages=BulletNameDamages(Name);
+                Bullet=(Name==TEXT("@#$%!")||Who==TEXT("Sleight of Hand"))?Name:FString::Printf(TEXT("%s de %s"),*Name,*CastSubject(Who));
             }
         }
+        if(!Bullet.IsEmpty()&&(bBulletDamages||Snake.IsEmpty()))return Bullet;
+        if(!Snake.IsEmpty())return Snake;
         return FString::Printf(TEXT("Turno %d"),FMath::Max(1,Duel.Turn));
     }
     void TickFalls()

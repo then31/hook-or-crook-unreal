@@ -31,7 +31,48 @@
     {
         FString Out=Text;
         for(int32 P=FMath::Max(1,Duel.PlayerCount-1);P>=1;--P)Out.ReplaceInline(*FString::Printf(TEXT("Bot %d"),P),CastInfo(RivalCast(P)).Name,ESearchCase::CaseSensitive);
+        // El estado del duelo usa "Tú" como nombre en tercera persona ("apunta a Tú", "Tú recibe"); aquí se conjuga.
+        Out.ReplaceInline(TEXT(" a Tú"),TEXT(" a ti"),ESearchCase::CaseSensitive);
+        Out.ReplaceInline(TEXT(" de Tú"),TEXT(" de ti"),ESearchCase::CaseSensitive);
+        static const TCHAR* Verbs[][2]={{TEXT("recibe"),TEXT("Recibes")},{TEXT("roba"),TEXT("Robas")},{TEXT("descarta"),TEXT("Descartas")},
+            {TEXT("cura"),TEXT("Curas")},{TEXT("queda"),TEXT("Quedas")},{TEXT("juega"),TEXT("Juegas")},{TEXT("revela"),TEXT("Revelas")},
+            {TEXT("lanza"),TEXT("Lanzas")},{TEXT("elige"),TEXT("Eliges")},{TEXT("toma"),TEXT("Tomas")},{TEXT("evita"),TEXT("Evitas")},{TEXT("bloquea"),TEXT("Bloqueas")}};
+        for(const auto& V:Verbs)
+        {
+            const FString From=FString::Printf(TEXT("Tú %s"),V[0]);
+            if(Out.StartsWith(From,ESearchCase::CaseSensitive))Out=V[1]+Out.Mid(From.Len());
+            Out.ReplaceInline(*(TEXT(". ")+From),*(FString(TEXT(". "))+V[1]),ESearchCase::CaseSensitive);
+        }
         return Out;
+    }
+    // Línea del registro tal como se muestra, con el contexto que el texto suelto no tiene. Vacía = no se muestra.
+    FString EventLine(int32 I) const
+    {
+        if(!Duel.Events.IsValidIndex(I))return FString();
+        const FHookMatchEvent& Ev=Duel.Events[I];
+        // La congelación se anuncia en segunda persona aunque el congelado sea un rival; el robo justo antes dice quién es.
+        if(Ev.Text.StartsWith(TEXT("Robas 1 carta y pierdes este turno"))&&Duel.Events.IsValidIndex(I-1))
+        {
+            FString Who,Rest;
+            if(Duel.Events[I-1].Text.Split(TEXT(" roba "),&Who,&Rest)&&Who!=TEXT("Tu personaje"))
+            {
+                bool bFem=false;
+                for(int32 P=1;P<Duel.PlayerCount;++P)if(Who==FString::Printf(TEXT("Bot %d"),P))bFem=CastInfo(RivalCast(P)).bFeminine;
+                return FString::Printf(TEXT("%s estaba %s: roba 1 carta y pierde este turno. La congelación termina."),*CastNames(Who),bFem?TEXT("congelada"):TEXT("congelado"));
+            }
+        }
+        // "X recibe 1 herida." repite la herida que ya anotó "X recibe 1 herida · n/4." en el mismo disparo.
+        if(Ev.Kind==TEXT("EFECTO")&&Ev.Text.EndsWith(TEXT(" recibe 1 herida.")))
+        {
+            FString Who=Ev.Text.LeftChop(FCString::Strlen(TEXT(" recibe 1 herida.")));if(Who==TEXT("Tú"))Who=TEXT("Tu personaje");
+            for(int32 K=I-1;K>=FMath::Max(0,I-8);--K)
+            {
+                const FHookMatchEvent& Prev=Duel.Events[K];if(Prev.Kind==TEXT("TURNO"))break;
+                if(Prev.Kind==TEXT("DAÑO")&&Prev.Text.StartsWith(Who+TEXT(" recibe 1 herida ·")))return FString();
+            }
+        }
+        if(Ev.Kind==TEXT("RESUELVE"))return FString::Printf(TEXT("Se resuelve %s."),*Ev.Text);
+        return CastNames(Ev.Text);
     }
     int32 RivalCount() const {return FMath::Clamp(Duel.PlayerCount-1,0,5);}
     static float TableEdgeY(float X)

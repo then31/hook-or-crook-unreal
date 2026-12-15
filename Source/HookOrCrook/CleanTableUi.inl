@@ -85,7 +85,7 @@
         float Y=88;
         for(int32 I=Duel.Events.Num()-1-FeedOffset;I>=0;--I)
         {
-            const auto& Event=Duel.Events[I];const TArray<FString> Lines=WrapWords(CastNames(Event.Text),Body,TextW);
+            const auto& Event=Duel.Events[I];const FString Shown=EventLine(I);if(Shown.IsEmpty())continue;const TArray<FString> Lines=WrapWords(Shown,Body,TextW);
             const float Height=34+Lines.Num()*38+22;if(Y+Height>Size.Y-64)break;
             TextAt(G,E,L+1,FString::Printf(TEXT("T%d · %s"),Event.Turn,*Event.Kind),KindFont,Origin+FVector2D(28,Y),Event.Kind==TEXT("DAÑO")?Hex(TEXT("E0563F")):Hex(TEXT("A8916E")));Y+=34;
             for(const auto& Row:Lines){TextAt(G,E,L+1,Row,Body,Origin+FVector2D(28,Y),Hex(TEXT("E8D6B8")));Y+=38;}Y+=22;
@@ -207,7 +207,8 @@
             // Columna reservada a la derecha para las caras (aro incluido): el texto nunca pasa por debajo.
             const float Slot=(Face+7)*2+8,FacesW=To.IsEmpty()?0.f:To.Num()*Slot+14;
             // Barlow no trae la flecha: se muestra como "»".
-            TArray<FString> Lines=WrapWords(CastNames(Ev.Text).Replace(TEXT("→"),TEXT("»")),Body,R.GetSize().X-FacesW);if(Lines.Num()>2)Lines.SetNum(2);
+            const FString ShownText=EventLine(I);if(ShownText.IsEmpty())continue;
+            TArray<FString> Lines=WrapWords(ShownText.Replace(TEXT("→"),TEXT("»")),Body,R.GetSize().X-FacesW);if(Lines.Num()>2)Lines.SetNum(2);
             const float H=Lines.Num()*LineH;if(Bottom-H<R.Min.Y)break;
             const float Alpha=FMath::Clamp(1.f-Shown*.12f,.45f,1.f);
             FLinearColor C=Ev.Kind==TEXT("DAÑO")?Hex(TEXT("FF8A70")):Action?Hex(TEXT("FFCF6A")):Hex(TEXT("F3E6CF"));C.A=Alpha;

@@ -131,7 +131,8 @@
         case EHookDuelPhase::Revealing:return bDuelPendingShot?TEXT("Recargando balas..."):TEXT("Revelando bala...");
         case EHookDuelPhase::AwaitDefense:return TEXT("Preparar defensa");
         case EHookDuelPhase::Defense:return TEXT("Resolver efecto de la bala");
-        case EHookDuelPhase::Result:return TEXT("Terminar turno");
+        // El último defensor confirma el resultado aunque el turno sea de otro: ahí no es "tu" turno el que termina.
+        case EHookDuelPhase::Result:return Duel.Active==LocalPlayer?TEXT("Terminar turno"):TEXT("Continuar");
         case EHookDuelPhase::Response:return TEXT("Pasar respuesta");
         case EHookDuelPhase::RevealResponse:return TEXT("Pasar respuesta a la bala");
         case EHookDuelPhase::Retaliation:return TEXT("Terminar respuesta al daño");

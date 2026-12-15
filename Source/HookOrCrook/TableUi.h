@@ -500,11 +500,12 @@ public:
             SyncDuel();DiscardRemaining=0;TickFalls();
             Duel.Log(TEXT("TURNO"),TEXT("Turno de Bot 1."));Duel.Log(TEXT("BALA"),TEXT("Bot 1 revela Bite the Dust!."));Duel.Wounds[2]=4;TickFalls();
             Duel.Log(TEXT("TURNO"),TEXT("Turno de Bot 2."));Duel.Log(TEXT("BALA"),TEXT("Bot 2 revela @#$%!."));Duel.Wounds[0]=4;TickFalls();
-            Duel.Log(TEXT("TURNO"),TEXT("Turno de Bot 3."));Duel.Log(TEXT("ACCIÓN"),TEXT("Bot 3 juega Switcheroo → Bot 1 · pendiente de respuesta."));Duel.Wounds[1]=4;TickFalls();
+            // Una carta sin daño (Switcheroo) no se lleva la caída; Purrfect Payback jugado después de la bala, sí.
+            Duel.Log(TEXT("TURNO"),TEXT("Turno de Bot 3."));Duel.Log(TEXT("BALA"),TEXT("Bot 3 revela Eat Lead!."));Duel.Log(TEXT("ACCIÓN"),TEXT("Bot 1 juega Switcheroo → Bot 3 · pendiente de respuesta."));Duel.Log(TEXT("ACCIÓN"),TEXT("Bot 3 juega Purrfect Payback · pendiente de respuesta."));Duel.Wounds[1]=4;TickFalls();
             if(Scenario==TEXT("screen_draw")){Duel.Wounds[3]=4;TickFalls();Duel.Winner=INDEX_NONE;}else Duel.Winner=3;
             Duel.Phase=EHookDuelPhase::Finished;Duel.Message=TEXT("Fin de la partida.");SyncDuel();DiscardRemaining=0;
             return Falls.Num()==(Scenario==TEXT("screen_draw")?4:3)&&Falls[0].Player==2&&Falls[0].Cause==TEXT("Bite the Dust! de Lecler")
-                &&Falls[1].Cause==TEXT("@#$%!")&&Falls[2].Cause==TEXT("Switcheroo de Veyra Calder")&&VictoryShown()&&VictoryHit(VictoryButtonRect(2).GetCenter())==2;
+                &&Falls[1].Cause==TEXT("@#$%!")&&Falls[2].Cause==TEXT("Purrfect Payback de Veyra Calder")&&VictoryShown()&&VictoryHit(VictoryButtonRect(2).GetCenter())==2;
         }
         // Verificación de las etapas 3 a 5 (11/12/2026).
         if(Scenario==TEXT("verify_drum"))

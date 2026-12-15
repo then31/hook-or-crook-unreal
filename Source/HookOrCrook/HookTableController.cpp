@@ -67,6 +67,56 @@ static void RunHookQA(const TArray<FString>& Args,UWorld* World)
 static FAutoConsoleCommandWithWorldAndArgs GHookQACommand(TEXT("HookOrCrook.QA"),
     TEXT("Development capture: HookOrCrook.QA <scenario> [screenshot name] [delay seconds]"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunHookQA));
+// Partidas de prueba guiadas desde fuera (sin foco de teclado en la ventana de PIE):
+// "HookOrCrook.Key Enter SpaceBar Two" envía esas teclas a la mesa; "HookOrCrook.Click X Y [right]" hace clic en
+// coordenadas de diseño (3840 x 2160). Pasan por los mismos OnKeyDown/OnMouseButtonDown que un jugador.
+static FGeometry HookDesignGeometry(){return FGeometry::MakeRoot(FVector2D(3840,2160),FSlateLayoutTransform());}
+static void RunHookKeys(const TArray<FString>& Args,UWorld*)
+{
+    const TSharedPtr<SHookFigmaTable> Table=GHookQATable.Pin();
+    if(!Table.IsValid()){UE_LOG(LogTemp,Warning,TEXT("HOC_INPUT no table (start PIE first)"));return;}
+    for(const FString& Name:Args)
+    {
+        const FKey Key(*Name);
+        if(!Key.IsValid()){UE_LOG(LogTemp,Warning,TEXT("HOC_INPUT unknown key %s"),*Name);continue;}
+        const FKeyEvent Down(Key,FModifierKeysState(),0,false,0,0);
+        const bool Handled=Table->OnKeyDown(HookDesignGeometry(),Down).IsEventHandled();
+        Table->OnKeyUp(HookDesignGeometry(),Down);
+        UE_LOG(LogTemp,Display,TEXT("HOC_INPUT key=%s handled=%d"),*Name,Handled);
+    }
+}
+static void RunHookClick(const TArray<FString>& Args,UWorld*)
+{
+    const TSharedPtr<SHookFigmaTable> Table=GHookQATable.Pin();
+    if(!Table.IsValid()||Args.Num()<2){UE_LOG(LogTemp,Warning,TEXT("HOC_INPUT usage: HookOrCrook.Click X Y [right]"));return;}
+    const FVector2D P(FCString::Atof(*Args[0]),FCString::Atof(*Args[1]));
+    const FKey Button=Args.Num()>2&&Args[2]==TEXT("right")?EKeys::RightMouseButton:EKeys::LeftMouseButton;
+    const FPointerEvent Move(0,P,P,TSet<FKey>(),EKeys::Invalid,0,FModifierKeysState());
+    const FPointerEvent Press(0,P,P,TSet<FKey>({Button}),Button,0,FModifierKeysState());
+    const FPointerEvent Release(0,P,P,TSet<FKey>(),Button,0,FModifierKeysState());
+    Table->OnMouseMove(HookDesignGeometry(),Move);
+    const bool Handled=Table->OnMouseButtonDown(HookDesignGeometry(),Press).IsEventHandled();
+    Table->OnMouseButtonUp(HookDesignGeometry(),Release);
+    UE_LOG(LogTemp,Display,TEXT("HOC_INPUT click=%.0f,%.0f handled=%d"),P.X,P.Y,Handled);
+}
+// Mueve el puntero sin hacer clic (el puntero sobre la pila o una carta pausa el avance automático para leer).
+static void RunHookMove(const TArray<FString>& Args,UWorld*)
+{
+    const TSharedPtr<SHookFigmaTable> Table=GHookQATable.Pin();
+    if(!Table.IsValid()||Args.Num()<2){UE_LOG(LogTemp,Warning,TEXT("HOC_INPUT usage: HookOrCrook.Move X Y"));return;}
+    const FVector2D P(FCString::Atof(*Args[0]),FCString::Atof(*Args[1]));
+    Table->OnMouseMove(HookDesignGeometry(),FPointerEvent(0,P,P,TSet<FKey>(),EKeys::Invalid,0,FModifierKeysState()));
+    UE_LOG(LogTemp,Display,TEXT("HOC_INPUT move=%.0f,%.0f"),P.X,P.Y);
+}
+static FAutoConsoleCommandWithWorldAndArgs GHookMoveCommand(TEXT("HookOrCrook.Move"),
+    TEXT("Development input: HookOrCrook.Move <X> <Y> in design units (3840 x 2160)"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunHookMove));
+static FAutoConsoleCommandWithWorldAndArgs GHookKeyCommand(TEXT("HookOrCrook.Key"),
+    TEXT("Development input: HookOrCrook.Key <Key> [<Key> ...] (Enter, SpaceBar, Left, Right, One..Five, Escape, F, L)"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunHookKeys));
+static FAutoConsoleCommandWithWorldAndArgs GHookClickCommand(TEXT("HookOrCrook.Click"),
+    TEXT("Development input: HookOrCrook.Click <X> <Y> [right] in design units (3840 x 2160)"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunHookClick));
 #endif
 
 AHookTableGameMode::AHookTableGameMode()
