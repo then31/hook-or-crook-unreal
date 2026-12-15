@@ -1,0 +1,335 @@
+    // Rediseño v1, etapa 2: rivales de cuerpo entero detrás de la mesa, placas sobre el borde y flecha de objetivo.
+    // Solo presentación: lee el estado público del duelo y no cambia reglas, decisiones ni aleatoriedad.
+    struct FHocCast {const TCHAR* Key;const TCHAR* Name;float Height;float CanvasAspect;float FigureFraction;bool bFeminine;};
+    // Proporciones del lienzo con margen (Scripts/generate_rival_figures.py, PAD 120).
+    static const FHocCast& CastInfo(int32 Index)
+    {
+        static const FHocCast Cast[]={
+            {TEXT("gatlia"),TEXT("Gatlia"),1290.f,.5982f,.8044f,true},
+            {TEXT("lecler"),TEXT("Lecler"),1344.f,.5852f,.8052f,false},
+            {TEXT("outlaw"),TEXT("Jesse Hook"),1310.f,.6542f,.8052f,false},
+            {TEXT("tmat8"),TEXT("TMat8"),1250.f,.7739f,.7897f,false},
+            {TEXT("veyra"),TEXT("Veyra Calder"),1390.f,.6797f,.8039f,true}};
+        return Cast[FMath::Clamp(Index,0,4)];
+    }
+    // Tu pistolero (se elige en "Elige tu pistolero", etapa 6). En el juego siempre hay sorteo: el menú lo hace al sentarse
+    // y "Otra ronda" conserva la misma mesa. El orden fijo de abajo solo lo usan los escenarios QA (RivalShuffle vacío).
+    int32 LocalCast=0;
+    int32 RivalCast(int32 P) const
+    {
+        const int32 Order[]={1,3,4,2,0};TArray<int32> Free;
+        // Etapa 6: al sentarse desde el menú, los bots toman al azar los personajes que no elegiste.
+        if(RivalShuffle.Num()==4&&!RivalShuffle.Contains(LocalCast))Free=RivalShuffle;
+        else for(int32 C:Order)if(C!=LocalCast)Free.Add(C);
+        Free.Add(LocalCast); // con 5 rivales uno repite tu personaje
+        return Free[FMath::Clamp(P-1,0,Free.Num()-1)];
+    }
+    int32 CastOf(int32 P) const {return P==0?LocalCast:RivalCast(P);}
+    FString Who(int32 P) const {return P==0?FString(TEXT("Tú")):FString(CastInfo(RivalCast(P)).Name);}
+    // Las reglas nombran a los bots "Bot N"; la mesa muestra su personaje.
+    FString CastNames(const FString& Text) const
+    {
+        FString Out=Text;
+        for(int32 P=FMath::Max(1,Duel.PlayerCount-1);P>=1;--P)Out.ReplaceInline(*FString::Printf(TEXT("Bot %d"),P),CastInfo(RivalCast(P)).Name,ESearchCase::CaseSensitive);
+        return Out;
+    }
+    int32 RivalCount() const {return FMath::Clamp(Duel.PlayerCount-1,0,5);}
+    static float TableEdgeY(float X)
+    {
+        // Borde superior de la elipse de madera: x -336, y 936, 4512 x 1968.
+        const float U=(X-1920.f)/2256.f;return 1920.f-984.f*FMath::Sqrt(FMath::Max(0.f,1.f-U*U));
+    }
+    struct FRivalSeat {float CX=1920,Scale=1,Height=1300,Top=0,EdgeY=936;int32 Cast=1,Sort=1;};
+    FRivalSeat RivalSeat(int32 P) const
+    {
+        FRivalSeat S;const int32 N=FMath::Max(1,RivalCount()),I=FMath::Clamp(P-1,0,N-1);
+        // Con 5 rivales el arco se abre (x 300 a 3540) y las figuras se achican hacia los extremos para no taparse.
+        const float Left=N>=5?300.f:480.f,Span=N>=5?3240.f:2880.f;
+        S.CX=N==1?1920.f:Left+Span*(I+.5f)/N;
+        S.Scale=N>=5?(I==0||I==N-1?.8f:I==N/2?.9f:.86f):1.f;
+        S.Cast=RivalCast(P);S.Height=CastInfo(S.Cast).Height*S.Scale;
+        S.EdgeY=TableEdgeY(S.CX);S.Top=S.EdgeY-.645f*S.Height;
+        S.Sort=FMath::Clamp(5-FMath::Abs(2*I-(N-1))/2,1,5);
+        return S;
+    }
+    static constexpr float PlateTop=970.f;
+    // Fuentes del rediseño (OFL). Si los .ttf aún no están en Content/HookOrCrook/Fonts se usan las de respaldo.
+    TSharedPtr<const FCompositeFont> PirataComposite,BarlowSemiComposite,BarlowBoldComposite,BarlowMediumComposite;
+    void LoadRedesignFonts()
+    {
+        auto Load=[](const TCHAR* File)->TSharedPtr<const FCompositeFont>
+        {
+            const FString Path=FPaths::ProjectContentDir()/TEXT("HookOrCrook/Fonts")/File;
+            if(!FPaths::FileExists(Path))return nullptr;
+            return MakeShared<FCompositeFont>(FName(File),Path,EFontHinting::Default,EFontLoadingPolicy::LazyLoad);
+        };
+        PirataComposite=Load(TEXT("PirataOne-Regular.ttf"));
+        BarlowMediumComposite=Load(TEXT("BarlowCondensed-Medium.ttf"));
+        BarlowSemiComposite=Load(TEXT("BarlowCondensed-SemiBold.ttf"));
+        BarlowBoldComposite=Load(TEXT("BarlowCondensed-Bold.ttf"));
+    }
+    // Tamaños en unidades de diseño (px a 3840); Slate usa puntos (px * 0,75).
+    FSlateFontInfo Pirata(float DesignPx) const
+    {
+        if(PirataComposite.IsValid())return FSlateFontInfo(PirataComposite,DesignPx*.75f);
+        FSlateFontInfo F=CounterFont;F.Size=DesignPx*.75f;return F;
+    }
+    FSlateFontInfo Barlow(float DesignPx,int32 Weight=600) const
+    {
+        const TSharedPtr<const FCompositeFont>& C=Weight>=700?BarlowBoldComposite:Weight>=600?BarlowSemiComposite:BarlowMediumComposite;
+        if(C.IsValid())return FSlateFontInfo(C,DesignPx*.75f);
+        return FCoreStyle::GetDefaultFontStyle(Weight>=700?"Bold":"Regular",DesignPx*.75f);
+    }
+    static FLinearColor Hex(const TCHAR* H,float A=1.f){FLinearColor C=FLinearColor::FromSRGBColor(FColor::FromHex(H));C.A=A;return C;}
+    static FVector2D Measure(const FString& T,const FSlateFontInfo& F){return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(T,F);}
+    static void TextAt(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FString& T,const FSlateFontInfo& F,FVector2D TopLeft,FLinearColor C)
+    {FSlateDrawElement::MakeText(E,L,G.ToPaintGeometry(Measure(T,F),FSlateLayoutTransform(TopLeft)),T,F,ESlateDrawEffect::None,C);}
+
+    // --- Figuras 3D (planos translúcidos en z 2, entre el fondo y la mesa) ---
+    TArray<TWeakObjectPtr<AStaticMeshActor>> RivalActors;
+    TArray<TWeakObjectPtr<UMaterialInstanceDynamic>> RivalMaterials;
+    TArray<int32> RivalActorCast;
+    TStrongObjectPtr<UMaterialInterface> RivalMaterial;
+    TStrongObjectPtr<UStaticMesh> RivalPlane;
+    TArray<TStrongObjectPtr<UTexture2D>> RivalTextures,RivalGlowTextures;
+    void LoadRivalAssets()
+    {
+        RivalMaterial.Reset(LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HookOrCrook/Materials/Redesign/M_RivalFigure.M_RivalFigure")));
+        RivalPlane.Reset(LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Plane.Plane")));
+        for(int32 C=0;C<5;++C)
+        {
+            const FString Key=CastInfo(C).Key;
+            RivalTextures.Emplace(LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Textures/Redesign/Rivals/T_Rival_%s.T_Rival_%s"),*Key,*Key)));
+            RivalGlowTextures.Emplace(LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Textures/Redesign/Rivals/T_Rival_%s_Glow.T_Rival_%s_Glow"),*Key,*Key)));
+        }
+        LoadRedesignFonts();
+    }
+    void HideRivalFigures(){for(auto& A:RivalActors)if(A.IsValid())A->SetActorHiddenInGame(true);}
+    void SyncRivalFigures()
+    {
+        if(!Controller.IsValid()||!RivalMaterial.IsValid()||!RivalPlane.IsValid())return;
+        if(MenuScreen!=0){HideRivalFigures();return;}
+        UWorld* World=Controller->GetWorld();if(!World)return;
+        while(RivalActors.Num()<5){RivalActors.Add(nullptr);RivalMaterials.Add(nullptr);RivalActorCast.Add(INDEX_NONE);}
+        for(int32 I=0;I<5;++I)
+        {
+            const int32 P=I+1;
+            if(I>=RivalCount()){if(RivalActors[I].IsValid())RivalActors[I]->SetActorHiddenInGame(true);continue;}
+            if(!RivalActors[I].IsValid())
+            {
+                FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                AStaticMeshActor* Actor=World->SpawnActor<AStaticMeshActor>(FVector(0,0,2),FRotator(0,90,0),Params);
+                if(!Actor)continue;
+                UStaticMeshComponent* Mesh=Actor->GetStaticMeshComponent();
+                Mesh->SetMobility(EComponentMobility::Movable);Mesh->SetStaticMesh(RivalPlane.Get());
+                Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);Mesh->SetCastShadow(false);
+                UMaterialInstanceDynamic* Mid=UMaterialInstanceDynamic::Create(RivalMaterial.Get(),Actor);Mesh->SetMaterial(0,Mid);
+                RivalActors[I]=Actor;RivalMaterials[I]=Mid;RivalActorCast[I]=INDEX_NONE;
+            }
+            const FRivalSeat S=RivalSeat(P);const FHocCast& C=CastInfo(S.Cast);
+            UMaterialInstanceDynamic* Mid=RivalMaterials[I].Get();AStaticMeshActor* Actor=RivalActors[I].Get();
+            if(!Mid||!Actor)continue;
+            if(RivalActorCast[I]!=S.Cast&&RivalTextures.IsValidIndex(S.Cast))
+            {Mid->SetTextureParameterValue(TEXT("Figure"),RivalTextures[S.Cast].Get());Mid->SetTextureParameterValue(TEXT("Glow"),RivalGlowTextures[S.Cast].Get());RivalActorCast[I]=S.Cast;}
+            const float CanvasH=S.Height/C.FigureFraction,CanvasW=CanvasH*C.CanvasAspect;
+            const FVector2D Center(S.CX,S.Top+S.Height*.5f);
+            Actor->SetActorLocationAndRotation(FVector(1080.f-Center.Y,Center.X-1920.f,2.f),FRotator(0,90,0));
+            Actor->SetActorScale3D(FVector(CanvasW/100.f,CanvasH/100.f,1));
+            Actor->GetStaticMeshComponent()->SetTranslucentSortPriority(S.Sort);
+            Actor->SetActorHiddenInGame(false);
+            // Estados visuales: eliminado gris al 50 %, turno algo más iluminado, objetivo con contorno rojo.
+            const bool Alive=!bDuel||Duel.Alive(P);
+            const bool Dimmed=TableAiming()&&!AimAllowed(P);
+            const bool AimFocus=TableAiming()&&AimAllowed(P)&&(AimAt(AimMouse)==P||PickedAim()==P);
+            const bool Target=IsMarkedTarget(P);
+            float Brightness=1.f;if(!Alive)Brightness=.5f;else if(Dimmed)Brightness=.45f;else if(bDuel&&Duel.Active==P)Brightness=1.14f;
+            Mid->SetScalarParameterValue(TEXT("Brightness"),Brightness);
+            Mid->SetScalarParameterValue(TEXT("Desaturation"),Alive?0.f:1.f);
+            const float Pulse=.85f+.15f*FMath::Sin(float(AnimationTime)*3.f);
+            Mid->SetScalarParameterValue(TEXT("GlowStrength"),Target?.55f*Pulse:AimFocus?.5f:0.f);
+            Mid->SetVectorParameterValue(TEXT("GlowColor"),Target?FLinearColor(1.f,.045f,.028f,1):FLinearColor(1.f,.62f,.14f,1));
+        }
+    }
+    // Fases en las que el objetivo elegido se marca en la mesa.
+    bool ShowTargetMarks() const
+    {
+        if(!bDuel||TableAiming())return false;
+        switch(Duel.Phase){case EHookDuelPhase::AwaitTurn:case EHookDuelPhase::StartStates:case EHookDuelPhase::ChooseTarget:case EHookDuelPhase::Result:case EHookDuelPhase::Finished:return false;default:return true;}
+    }
+    bool IsMarkedTarget(int32 P) const
+    {
+        const int32 Source=Duel.bSecondary?Duel.BiteChooser:Duel.Active;
+        return ShowTargetMarks()&&P>0&&Duel.Target==P&&Duel.Alive(P)&&Duel.Valid(Source)&&Source!=P;
+    }
+
+    // --- Placas ---
+    FSlateRoundedBoxBrush PlateBrush{Hex(TEXT("1B0D09"),.9f),14.f,Hex(TEXT("7A5A2E")),3.f};
+    FSlateRoundedBoxBrush PlateTurnBrush{Hex(TEXT("1B0D09"),.92f),14.f,Hex(TEXT("E8B84A")),5.f};
+    FSlateRoundedBoxBrush PlateTargetBrush{Hex(TEXT("2A0B08"),.94f),14.f,Hex(TEXT("FF4A32")),5.f};
+    FSlateRoundedBoxBrush PlateAimBrush{Hex(TEXT("1B0D09"),.9f),14.f,Hex(TEXT("4FB8C9")),3.f};
+    FSlateRoundedBoxBrush PlateAimFocusBrush{Hex(TEXT("1B0D09"),.94f),14.f,Hex(TEXT("FFCF6A")),5.f};
+    FSlateRoundedBoxBrush GlowBrush{FLinearColor::White,40.f};
+    // MakeBox no aplica el relleno del pincel: se pasa como tinte (el borde sí sale del pincel).
+    static FLinearColor Fill(const FSlateBrush& B,float Alpha=1.f){FLinearColor C=B.TintColor.GetSpecifiedColor();C.A*=Alpha;return C;}
+    FSlateRoundedBoxBrush WoundFullBrush{Hex(TEXT("C2321F")),19.f,Hex(TEXT("3A0D08")),4.f};
+    FSlateRoundedBoxBrush WoundEmptyBrush{Hex(TEXT("140906")),19.f,Hex(TEXT("8A6A3E")),5.f};
+    FSlateRoundedBoxBrush PillPoisonBrush{Hex(TEXT("0F2A1A")),28.f,Hex(TEXT("4FBF6A")),3.f};
+    FSlateRoundedBoxBrush PillFrozenBrush{Hex(TEXT("0B2230")),28.f,Hex(TEXT("7FD3FF")),3.f};
+    FSlateRoundedBoxBrush PillNoTargetBrush{Hex(TEXT("2A1E08")),28.f,Hex(TEXT("E8B84A")),3.f};
+    struct FPill {FString Label;int32 Icon;const FSlateBrush* Brush;FLinearColor Color;};
+    TArray<FPill> RivalPills(int32 P) const
+    {
+        TArray<FPill> Out;if(!bDuel||!Duel.Alive(P))return Out;
+        const bool F=CastInfo(CastOf(P)).bFeminine;
+        if(Duel.Poison[P])Out.Add({F?TEXT("ENVENENADA"):TEXT("ENVENENADO"),4,&PillPoisonBrush,Hex(TEXT("9BE3AD"))});
+        if(Duel.Frozen[P]>0)Out.Add({F?TEXT("CONGELADA"):TEXT("CONGELADO"),1,&PillFrozenBrush,Hex(TEXT("7FD3FF"))});
+        if(Duel.NoTarget[P])Out.Add({TEXT("NO TARGET"),3,&PillNoTargetBrush,Hex(TEXT("E8B84A"))});
+        return Out;
+    }
+    FString CardsLabel(int32 P) const
+    {
+        const int32 N=bDuel?(PlayerView.CardCounts.IsValidIndex(P)?PlayerView.CardCounts[P]:0):5;
+        return FString::Printf(TEXT("%d %s"),N,N==1?TEXT("carta"):TEXT("cartas"));
+    }
+    FSlateFontInfo SpacedBarlow(float Px,int32 Weight) const {FSlateFontInfo F=Barlow(Px,Weight);F.LetterSpacing=140;return F;}
+    // Rectángulo de la placa en unidades de diseño (calcula el mismo tamaño que se dibuja).
+    FBox2D RivalPlateRect(int32 P) const
+    {
+        const FRivalSeat S=RivalSeat(P);const bool Alive=!bDuel||Duel.Alive(P);
+        const bool Target=IsMarkedTarget(P);
+        float W=Measure(Who(P),Pirata(67)).X;
+        const float RowW=Alive?4*38.f+3*14.f+24.f+Measure(CardsLabel(P),Barlow(41,600)).X:Measure(TEXT("ELIMINADO"),SpacedBarlow(41,700)).X;
+        W=FMath::Max(W,RowW);
+        float PillW=0;const TArray<FPill> Pills=RivalPills(P);
+        for(const FPill& Pill:Pills)PillW+=Measure(Pill.Label,SpacedBarlow(34,700)).X+38+48+14;
+        W=FMath::Max(W,PillW-14);
+        if(Target)W=FMath::Max(W,Measure(TEXT("OBJETIVO"),SpacedBarlow(34,700)).X);
+        float H=24+(Target?34*1.25f+8:0)+67*1.05f+14+(Alive?46:56)+(Pills.IsEmpty()?0:14+58)+24;
+        W+=86;
+        return FBox2D(FVector2D(S.CX-W*.5f,PlateTop),FVector2D(S.CX+W*.5f,PlateTop+H));
+    }
+    void DrawWoundRow(const FGeometry& G,FSlateWindowElementList& E,int32 L,FVector2D TopLeft,int32 Wounds,float Size=38.f,float Gap=14.f) const
+    {
+        for(int32 I=0;I<4;++I)
+            FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(Size,Size),FSlateLayoutTransform(TopLeft+FVector2D(I*(Size+Gap),0))),I<Wounds?&WoundFullBrush:&WoundEmptyBrush,ESlateDrawEffect::None,Fill(I<Wounds?WoundFullBrush:WoundEmptyBrush));
+    }
+    void DrawRivals(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    {
+        const int32 Hover=TableAiming()?AimAt(AimMouse):INDEX_NONE;
+        for(int32 P=1;P<=RivalCount();++P)
+        {
+            const FBox2D R=RivalPlateRect(P);const FVector2D Pos=R.Min,Size=R.GetSize();
+            const bool Alive=!bDuel||Duel.Alive(P);
+            const bool Target=IsMarkedTarget(P);
+            const bool Turn=bDuel&&Alive&&Duel.Active==P&&!Target;
+            const bool Aim=TableAiming()&&AimAllowed(P),AimFocus=Aim&&(Hover==P||PickedAim()==P);
+            const bool Dim=TableAiming()&&!AimAllowed(P);
+            if(Target||AimFocus)
+                for(int32 K=5;K>=1;--K)
+                {
+                    const FVector2D Grow(K*9.f,K*9.f);FLinearColor C=Target?Hex(TEXT("FF3B2E")):Hex(TEXT("FFCF6A"));C.A=.075f;
+                    FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(Size+Grow*2,FSlateLayoutTransform(Pos-Grow)),&GlowBrush,ESlateDrawEffect::None,C);
+                }
+            const FSlateBrush* Brush=Target?&PlateTargetBrush:AimFocus?&PlateAimFocusBrush:Aim?&PlateAimBrush:Turn?&PlateTurnBrush:&PlateBrush;
+            FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(Size,FSlateLayoutTransform(Pos)),Brush,ESlateDrawEffect::None,Fill(*Brush,Dim?.6f:1.f));
+            const float Fade=Dim?.5f:1.f;
+            float Y=Pos.Y+24;
+            auto Centered=[&](const FString& T,const FSlateFontInfo& F,FLinearColor C,float LineH)
+            {const FVector2D S=Measure(T,F);C.A*=Fade;TextAt(G,E,L+2,T,F,FVector2D(R.GetCenter().X-S.X*.5f,Y+(LineH-S.Y)*.5f),C);Y+=LineH;};
+            if(Target){Centered(TEXT("OBJETIVO"),SpacedBarlow(34,700),Hex(TEXT("FF8A70")),34*1.25f);Y+=8;}
+            Centered(Who(P),Pirata(67),Alive?Hex(TEXT("F3E6CF")):Hex(TEXT("C9B391")),67*1.05f);
+            Y+=14;
+            if(Alive)
+            {
+                const FSlateFontInfo CardsFont=Barlow(41,600);const FString Cards=CardsLabel(P);
+                const float RowW=4*38.f+3*14.f+24.f+Measure(Cards,CardsFont).X,X0=R.GetCenter().X-RowW*.5f;
+                DrawWoundRow(G,E,L+2,FVector2D(X0,Y+4),bDuel?Duel.Wounds[P]:0);
+                FLinearColor CardsColor=Hex(TEXT("E8D6B8"));CardsColor.A*=Fade;
+                TextAt(G,E,L+2,Cards,CardsFont,FVector2D(X0+4*38.f+3*14.f+24.f,Y+(46-Measure(Cards,CardsFont).Y)*.5f),CardsColor);
+                Y+=46;
+            }
+            else{Y+=6;Centered(TEXT("ELIMINADO"),SpacedBarlow(41,700),Hex(TEXT("C2321F")),50);}
+            const TArray<FPill> Pills=RivalPills(P);
+            if(!Pills.IsEmpty())
+            {
+                Y+=14;const FSlateFontInfo PillFont=SpacedBarlow(34,700);
+                float Total=-14;for(const FPill& Pill:Pills)Total+=Measure(Pill.Label,PillFont).X+38+48+14;
+                float X=R.GetCenter().X-Total*.5f;
+                for(const FPill& Pill:Pills)
+                {
+                    const float PW=Measure(Pill.Label,PillFont).X+38+48;
+                    FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(PW,58),FSlateLayoutTransform(FVector2D(X,Y))),Pill.Brush,ESlateDrawEffect::None,Fill(*Pill.Brush));
+                    SignalIcon(G,E,L+3,FVector2D(X+24+19,Y+29),Pill.Icon,Pill.Color,13);
+                    TextAt(G,E,L+3,Pill.Label,PillFont,FVector2D(X+24+38+10,Y+(58-Measure(Pill.Label,PillFont).Y)*.5f),Pill.Color);
+                    X+=PW+14;
+                }
+                Y+=58;
+            }
+            if(bDuel&&Duel.bBlocked&&Duel.Target==P)SignalIcon(G,E,L+3,FVector2D(R.Max.X+40,R.Min.Y+50),2,FLinearColor(.5f,.9f,1,1),26);
+        }
+    }
+    // Puntos de anclaje de la flecha: tu retrato o el lado de la placa que mira hacia el otro extremo.
+    FVector2D ArrowAnchor(int32 P,FVector2D Toward) const
+    {
+        if(P==0)return LocalAnchor()+FVector2D(0,-PortraitRadius-14);
+        const FBox2D R=RivalPlateRect(P);const FVector2D C=R.GetCenter();
+        if(Toward.X<R.Min.X-40)return FVector2D(R.Min.X-6,C.Y);
+        if(Toward.X>R.Max.X+40)return FVector2D(R.Max.X+6,C.Y);
+        return FVector2D(C.X,Toward.Y>C.Y?R.Max.Y+6:R.Min.Y-6);
+    }
+    FVector2D PlateAnchorTop(int32 P) const {const FBox2D R=RivalPlateRect(P);return FVector2D(R.GetCenter().X,R.Min.Y);}
+    void DrawTargetArrow(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    {
+        const int32 Source=Duel.bSecondary?Duel.BiteChooser:Duel.Active,Target=Duel.Target;
+        if(!ShowTargetMarks()||!Duel.Valid(Source)||!Duel.Valid(Target)||Source==Target||!Duel.Alive(Target))return;
+        if(InspectSlot!=INDEX_NONE||bPauseMenu||bShowHelp)return;
+        const FVector2D Guess0=Source==0?LocalAnchor():PlateAnchorTop(Source),Guess1=Target==0?LocalAnchor():PlateAnchorTop(Target);
+        const FVector2D A=ArrowAnchor(Source,Guess1),B=ArrowAnchor(Target,Guess0);
+        const FVector2D D=B-A;
+        // Curva del concepto: sale hacia arriba y llega casi horizontal.
+        const FVector2D C1=A+FVector2D(.28f*D.X,.71f*D.Y),C2=B-FVector2D(.28f*D.X,.01f*D.Y);
+        auto Bez=[&](float T){const float U=1-T;return A*U*U*U+C1*3*U*U*T+C2*3*U*T*T+B*T*T*T;};
+        TArray<FVector2D> Curve;for(int32 I=0;I<=96;++I)Curve.Add(Bez(I/96.f));
+        const float Grow=FMath::Clamp(float(AnimationTime-AimChanged)/.3f,0.f,1.f);
+        const int32 Last=FMath::Max(1,FMath::RoundToInt(96*Grow));
+        TArray<FVector2D> Shown(Curve.GetData(),Last+1);
+        FLinearColor Soft=Hex(TEXT("FF4A32"),.16f);SignalLines(G,E,L,Shown,Soft,26);
+        // Trazos de 29 y huecos de 24, en movimiento hacia el objetivo.
+        const float Period=53.f,DashShift=FMath::Fmod(float(AnimationTime)*70.f,Period);
+        float Run=Period-DashShift;TArray<FVector2D> Dash;
+        auto Flush=[&](){if(Dash.Num()>1)SignalLines(G,E,L+1,Dash,Hex(TEXT("FF4A32")),10);Dash.Reset();};
+        for(int32 I=0;I<Last;++I)
+        {
+            const FVector2D P0=Curve[I],P1=Curve[I+1];const float Len=(P1-P0).Size();
+            float T0=0;
+            while(T0<Len)
+            {
+                const float Phase=FMath::Fmod(Run,Period);const bool On=Phase<29.f;
+                const float Left=On?29.f-Phase:Period-Phase;const float Piece=FMath::Min(Left,Len-T0);
+                const FVector2D Q0=P0+(P1-P0)*(T0/Len),Q1=P0+(P1-P0)*((T0+Piece)/Len);
+                if(On){if(Dash.IsEmpty())Dash.Add(Q0);Dash.Add(Q1);}else Flush();
+                T0+=Piece;Run+=Piece;
+            }
+        }
+        Flush();
+        if(Grow>=1.f)
+        {
+            const FVector2D Dir=(B-Curve[93]).GetSafeNormal(),N(-Dir.Y,Dir.X);
+            SignalLines(G,E,L+1,{B-Dir*43+N*29,B,B-Dir*43-N*29},Hex(TEXT("FF4A32")),10);
+        }
+    }
+    // Zona de clic de cada rival: figura sobre el borde de la mesa y su placa.
+    int32 RivalAt(FVector2D P) const
+    {
+        int32 Best=INDEX_NONE,BestSort=-1;
+        for(int32 R=1;R<=RivalCount();++R)
+        {
+            const FRivalSeat S=RivalSeat(R);
+            const float HalfW=S.Height*.22f;
+            const bool OnFigure=P.X>=S.CX-HalfW&&P.X<=S.CX+HalfW&&P.Y>=S.Top&&P.Y<=S.EdgeY;
+            const bool OnPlate=RivalPlateRect(R).ExpandBy(10).IsInside(P);
+            if((OnFigure||OnPlate)&&(OnPlate?100:S.Sort)>BestSort){Best=R;BestSort=OnPlate?100:S.Sort;}
+        }
+        return Best;
+    }
+    FVector2D RivalCenter(int32 P) const {const FRivalSeat S=RivalSeat(P);return FVector2D(S.CX,S.Top+S.Height*.33f);}

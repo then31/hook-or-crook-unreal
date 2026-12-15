@@ -1,0 +1,34 @@
+# Unreal Engine: carpetas que se regeneran al compilar o abrir el editor
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+
+# Paquetes de ejemplo de Epic que el juego no usa (siguen en disco, fuera del repositorio)
+Content/AutomotiveMaterials/
+Content/NiagaraExamples/
+Content/Developers/
+Content/Collections/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.sln
+*.suo
+*.user
+*.VC.db
+*.opendb
+
+# Python
+__pycache__/
+*.pyc
+
+# Sistema
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Registro de cocinado que regenera el editor
+Build/Windows/FileOpenOrder/
+

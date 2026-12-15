@@ -1,0 +1,164 @@
+    int32 FeedOffset=0,FeedSeen=0,BulletSeenRevision=0;
+    // Rediseño v1: el historial se abre con su botón; abierto, ocupa un panel bajo los botones de arriba.
+    bool OverFeed(FVector2D P) const {return bDuel&&bFeedExpanded&&FeedRect().IsInside(P);}
+    bool bDuel=false,bDuelPendingShot=false,bDuelRecycling=false;
+    FHookLocalDuel Duel;
+    static constexpr int32 LocalPlayer=0;
+    FHookDuelPlayerView PlayerView;
+    float RivalDelay=1.25f;
+    bool IsLocalDecision() const {return Duel.DecisionPlayer()==LocalPlayer;}
+    bool CanUseDuelPrimary() const {return !bDuel||Duel.Phase==EHookDuelPhase::Finished||(IsLocalDecision()&&Duel.Phase!=EHookDuelPhase::ChooseTarget&&Duel.Phase!=EHookDuelPhase::DiscardChoice&&Duel.Phase!=EHookDuelPhase::BiteTarget&&Duel.Phase!=EHookDuelPhase::ActionChoice);}
+    int32 DuelSeenRecycle=0;
+    float DuelRecycleTime=0,DuelRewindEnd=0;
+    bool bDuelShuffleStarted=false;
+    bool DuelBusy() const {return bDuel&&(bDuelPendingShot||bDuelRecycling||Controller->IsDieRolling()||!Duel.RollFaces.IsEmpty()||Duel.Phase==EHookDuelPhase::Revealing||Controller->IsBulletRestocking());}
+    void SyncDuel()
+    {
+        ObserveVisualChanges();ObservePolish();AutoAdvanceWait=0;StackOffset=FMath::Clamp(StackOffset,0,FMath::Max(0,Duel.Stack.Num()-4));
+        if(Duel.BulletRevision!=BulletSeenRevision){BulletSeenRevision=Duel.BulletRevision;Controller->RefreshBulletRulesPresentation();}
+        if(Duel.Phase==EHookDuelPhase::ActionChoice||Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::Finished){State.Cancel();InspectSlot=INDEX_NONE;}
+        ChoicePage=0;ChoiceSelected=INDEX_NONE;AimSelected=INDEX_NONE;HandSelection.Reset();
+        if(Duel.EventSerial!=FeedSeen)LastFeedAt=AnimationTime;
+        if(FeedOffset>0)FeedOffset+=FMath::Max(0,Duel.EventSerial-FeedSeen);
+        FeedSeen=Duel.EventSerial;FeedOffset=FMath::Clamp(FeedOffset,0,FMath::Max(0,Duel.Events.Num()-1));
+        State.Target=INDEX_NONE;RivalDelay=1.25f;
+        if(Duel.Phase==EHookDuelPhase::BiteTarget)State.Cancel();
+        if(!Duel.PublicDiscards.IsEmpty())
+        {Controller->DiscardActionHand(Duel.PublicDiscards);DiscardRemaining=FMath::Max(DiscardRemaining,.65f+Duel.PublicDiscards.Num()*.055f);Duel.PublicDiscards.Reset();}
+        if(Duel.bRetireBullet){if(Duel.BulletType==2)ArmImpact();Controller->RetireCurrentBullet();Duel.bRetireBullet=false;}
+        if(Duel.Recycles!=DuelSeenRecycle)
+        {
+            DuelSeenRecycle=Duel.Recycles;bDuelRecycling=true;DuelRecycleTime=0;bDuelShuffleStarted=false;
+            DuelRewindEnd=FHookRevealMotion::RewindDuration+.08f+FMath::Max(0,Controller->ActionDiscardIds.Num()-1)*FHookRevealMotion::RewindStagger;
+            Controller->StartActionRestock();
+        }
+        Deal.bStarted=true;Deal.bDealing=false;Deal.bRestocking=false;
+        Deal.DrawPile=Duel.Draw;
+        // Keep the discard snapshot until its rewind has actually completed.
+        if(!bDuelRecycling)Deal.Discard=Duel.Discard;
+        PlayerView=Duel.ViewFor(LocalPlayer);State.Hand=PlayerView.OwnHand;
+        // Only cards still returning from the discard wait; existing hand cards remain visible.
+        if(bDuelRecycling)for(int32 Id:Controller->ActionDiscardIds)State.Hand.Remove(Id);
+        if(!State.Hand.Contains(State.SelectedCard))State.SelectedCard=INDEX_NONE;
+        if(!State.Hand.Contains(Hovered))Hovered=INDEX_NONE;
+        DiscardRemaining=FMath::Max(DiscardRemaining,.7f);
+    }
+    void StartDuel()
+    {
+        Controller->ResetMatchPresentation();
+        int32 Seed=GetTypeHash(FGuid::NewGuid());
+        FParse::Value(FCommandLine::Get(),TEXT("HookMatchSeed="),Seed);
+        Controller->GetBulletRulesState()=FHookBulletDeckState(Seed^65537);
+        UE_LOG(LogTemp,Display,TEXT("HOC_MATCH seed=%d players=%d difficulty=%d rules=v0.5-simulation-port-20261005"),Seed,BotCount+1,BotDifficulty);
+        Duel=FHookLocalDuel(Seed,BotCount+1,BotDifficulty);Duel.Bullets=&Controller->GetBulletRulesState();BulletSeenRevision=0;MenuScreen=0;bDuel=true;ResetFalls();bVictoryLog=false;bDuelPendingShot=false;bDuelRecycling=false;DuelSeenRecycle=0;InspectSlot=INDEX_NONE;
+        for(int32 P=0;P<6;++P){PreviousWounds[P]=WoundDelta[P]=0;WoundChanged[P]=-100;}PreviousTarget=INDEX_NONE;AimChanged=-100;LastVisualTurn=INDEX_NONE;DieFxTime=-100;SeenActionSerial=0;FlightCard=INDEX_NONE;ActionFlightTime=-100;for(int32 P=0;P<6;++P){PreviousStateBits[P]=0;StateFxTime[P]=-100;}
+        FeedOffset=FeedSeen=0;bFeedExpanded=false;StackOffset=0;StackInspectSerial=INDEX_NONE;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();
+    }
+    void ExitDuel()
+    {
+        Controller->ResetMatchPresentation();MenuScreen=1;MenuFocus=0;bDuel=false;bDuelPendingShot=false;bDuelRecycling=false;
+        Deal=FHookInitialDealState(2,GetTypeHash(FGuid::NewGuid()));State.Cancel();State.Hand.Reset();Hovered=INDEX_NONE;InspectSlot=INDEX_NONE;
+    }
+    void TickDuel(float Delta)
+    {
+        if(!bDuel||bShowHelp||bPauseMenu)return;
+        if(!Controller->IsDieRolling()&&!Duel.RollFaces.IsEmpty())
+        {if(Controller->ShowRuleDie(Duel.RollFaces[0]))Duel.RollFaces.RemoveAt(0);}
+        if(bDuelRecycling)
+        {
+            DuelRecycleTime+=Delta;
+            if(!bDuelShuffleStarted&&DuelRecycleTime>=DuelRewindEnd){bDuelShuffleStarted=true;Controller->ShuffleActions();}
+            if(DuelRecycleTime>=DuelRewindEnd+FHookShuffleMotion::Duration+.08f)
+            {Controller->FinishActionRestock();Controller->ReconcileActionDiscard(Duel.Discard);bDuelRecycling=false;SyncDuel();}
+        }
+        if(bDuelPendingShot&&!Controller->IsBulletRestocking())
+        {
+            bDuelPendingShot=false;
+            if(!Controller->RevealBullet()){Duel.Phase=EHookDuelPhase::Attack;Duel.Message=TEXT("No se pudo revelar la bala. Vuelve a intentarlo.");SyncDuel();return;}
+        }
+        if(Duel.Phase==EHookDuelPhase::Revealing&&!bDuelPendingShot&&!Controller->IsBulletRestocking()&&!Controller->IsBulletRevealing())
+        {Duel.BulletReady(Controller->CurrentBulletType());SyncDuel();}
+        // Advance only the bot who owns the current decision.
+        if(!Busy()&&!IsLocalDecision()&&Duel.Phase!=EHookDuelPhase::Finished&&InspectSlot==INDEX_NONE&&!bFeedExpanded&&!OverStack(AimMouse)&&!ImpactHolding())
+        {
+            RivalDelay-=Delta;
+            if(RivalDelay<=0)
+            {
+                const int32 Rival=Duel.DecisionPlayer();
+                const int32 Id=Duel.BotCard(Rival);
+                if(Id!=INDEX_NONE){Duel.Play(Rival,Id);SyncDuel();return;}
+                AdvanceDuel(Rival);
+            }
+        }
+    }
+    void DuelPrimary()
+    {
+        if(Busy()||Controller->IsBulletRevealing()||Controller->IsBulletRestocking())return;
+        if(!bDuel||Duel.Phase==EHookDuelPhase::Finished){StartDuel();return;}
+        if(IsLocalDecision())AdvanceDuel(LocalPlayer);
+    }
+    void AdvanceDuel(int32 Player)
+    {
+        if(Busy()||Player!=Duel.DecisionPlayer()||Controller->IsBulletRevealing()||Controller->IsBulletRestocking())return;
+        if(Duel.Phase==EHookDuelPhase::ChooseTarget||Duel.Phase==EHookDuelPhase::BiteTarget)
+        {if(Player!=LocalPlayer)Duel.ChooseTarget(Player,Duel.BotTarget(Player));SyncDuel();return;}
+        if(Duel.Phase==EHookDuelPhase::Attack||Duel.Phase==EHookDuelPhase::ExtraShot)
+        {
+            if(Controller->RemainingBullets()==0)
+            {if(!Controller->RestockBullets())return;bDuelPendingShot=true;}
+            else if(!Controller->RevealBullet())return;
+            Duel.BeginShot(Player);SyncDuel();return;
+        }
+        if(Duel.Phase==EHookDuelPhase::Defense)
+        {
+            Duel.Resolve(Player);
+            SyncDuel();return;
+        }
+        Duel.Continue(Player);SyncDuel();
+    }
+    FString DuelPrimaryLabel() const
+    {
+        if(!bDuel)return TEXT("Iniciar partida");
+        if(Duel.Phase!=EHookDuelPhase::Finished&&!IsLocalDecision())return FString::Printf(TEXT("Esperando a %s…"),*Who(Duel.DecisionPlayer()));
+        switch(Duel.Phase)
+        {
+        case EHookDuelPhase::AwaitTurn:return TEXT("Comenzar mi turno");
+        case EHookDuelPhase::StartStates:return TEXT("Resolver estados");
+        case EHookDuelPhase::BiteTarget:return TEXT("Elige otro jugador arriba");
+        case EHookDuelPhase::DiscardChoice:return TEXT("Elige una carta de tu mano");
+        case EHookDuelPhase::ChooseTarget:return TEXT("Selecciona un rival arriba");
+        case EHookDuelPhase::Attack:return TEXT("Revelar bala");
+        case EHookDuelPhase::Revealing:return bDuelPendingShot?TEXT("Recargando balas..."):TEXT("Revelando bala...");
+        case EHookDuelPhase::AwaitDefense:return TEXT("Preparar defensa");
+        case EHookDuelPhase::Defense:return TEXT("Resolver efecto de la bala");
+        case EHookDuelPhase::Result:return TEXT("Terminar turno");
+        case EHookDuelPhase::Response:return TEXT("Pasar respuesta");
+        case EHookDuelPhase::RevealResponse:return TEXT("Pasar respuesta a la bala");
+        case EHookDuelPhase::Retaliation:return TEXT("Terminar respuesta al daño");
+        case EHookDuelPhase::GlobalResponse:return TEXT("Aceptar daño inevitable");
+        case EHookDuelPhase::ExtraShot:return TEXT("Revelar bala adicional");
+        case EHookDuelPhase::ActionChoice:return TEXT("Completa la selección");
+        default:return TEXT("Nueva partida");
+        }
+    }
+    void DrawDuelControls(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    {
+        if(bDuel)
+        {
+            DrawMatchFeed(G,E,L+12);
+        }
+        if(bDuel)DrawCompactDecision(G,E,L+1);
+        if(bDuel){DrawEventStrip(G,E,L+1);DrawLogTabs(G,E,L+1);DrawLastPlayedTarget(G,E,L+1);}
+        if(HandChoosing())return;
+        if(HasCardPanel()||(HasActionChoice()&&!ChoiceIsPlayer()))return;
+        // Rediseño v1, etapa 4: panel de acción con fase, instrucción, botón principal y secundario.
+        const bool Enabled=(TableAiming()?AimAllowed(PickedAim()):CanUseDuelPrimary())&&!Busy()&&!Controller->IsBulletRevealing()&&!Controller->IsBulletRestocking();
+        const FString Secondary=TableAiming()&&HasActionChoice()?(Duel.ChoiceOptional?TEXT("Continuar sin añadir otro"):TEXT("Cancelar")):TEXT("");
+        // Panel limpio (15/12/2026): sin rótulo de fase (ya está en la barra de turno). Si esperas a otro, solo el botón
+        // "Esperando a <nombre>…"; si decides tú (o apuntas), la instrucción concreta encima del botón.
+        const bool BandBusy=RightBandBusy(),Waiting=bDuel&&Duel.Phase!=EHookDuelPhase::Finished&&!IsLocalDecision()&&!TableAiming();
+        DrawActionPanel(G,E,L+1,FString(),BandBusy||Waiting?FString():PanelInstruction(),PrimaryLabel(),Enabled,Secondary,!Busy());
+    }
+
+    void DrawMatchFeed(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    {DrawCleanFeed(G,E,L);}

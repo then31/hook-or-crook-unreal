@@ -1,0 +1,35 @@
+{
+  "scope": "Default v0.5 rules and keep-value policy; Unreal UI supports 2-6 seats.",
+  "cases": 225,
+  "action_type_order": [
+    "BULLSEYES",
+    "DOCS_REMEDY",
+    "GUNS_DOWN",
+    "HIGH_NOON",
+    "OUTLAWED",
+    "OVERCHARGE",
+    "PEACEMAKER_PEEK",
+    "PURRFECT_PAYBACK",
+    "QUICK_DRAW",
+    "RETURN_TO_SENDER",
+    "RUTHLESS_NEGOTIATION",
+    "SECOND_WIND",
+    "SLEIGHT_OF_HAND",
+    "SNAKEBITE",
+    "STEEL_SHIELD_MARSHAL",
+    "SWITCHEROO",
+    "TRICK_SHOT"
+  ],
+  "limitations": [
+    "Not full engine equivalence; Python and Unreal use different RNG implementations.",
+    "Snakebite-after-bullet sequencing remains an explicit assumption.",
+    "Historical and experimental balance reports are not acceptance criteria."
+  ],
+  "sha256": {
+    "hook_or_crook\\cards.py": "f7cde6210f53d1b3c1b58c5f57b1539095044364b05c55055290e4c694bc950f",
+    "hook_or_crook\\engine.py": "41d1f7183b3ac26fc6c76c8a1b4494f6c332d9fa21aa503b6b365ecb3daa22e3",
+    "hook_or_crook\\policies.py": "17531e1936b16b3e2a7eaa53bca21285abe8315e4cb4b26c181c38fac7d704a1",
+    "rules_spec.md": "757d47526018a8efa3270a83983f10b656d24aa1c04f46b82557b5764739ceb6",
+    "tools\\export_unreal_contract.py": "c6a60b5c62e32c3b36910b9f0f929c41de6083ff82fc8d3b4ef9cadbf5a95656"
+  }
+}

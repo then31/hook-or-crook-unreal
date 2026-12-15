@@ -1,0 +1,487 @@
+#include "HookTableController.h"
+#include "UnrealClient.h"
+#include "HookCardActor.h"
+#include "HookRevealBurst.h"
+#include "HookIllustratedBulletFX.h"
+#include "HookTableSignals.h"
+
+#include "UObject/ConstructorHelpers.h"
+
+#include "ShuffleMotion.h"
+#include "HookDiceActor.h"
+#include "TimerManager.h"
+#include "Misc/Guid.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "InteractionState.h"
+#include "TableLayout.h"
+// Rediseño v1, etapa 3: posiciones del centro de la mesa (ver TableLayout.h).
+static FVector HookActionDeck(float Z){return FHookTableLayout::World(FHookTableLayout::ActionDeckCenter(),Z);}
+static FVector HookActionDiscard(float Z){return FHookTableLayout::World(FHookTableLayout::ActionDiscardCenter(),Z);}
+static FVector HookDrum(float Z){return FHookTableLayout::World(FHookTableLayout::DrumCenter(),Z);}
+static FVector HookBulletDiscard(float Z){return FHookTableLayout::World(FHookTableLayout::BulletDiscardCenter(),Z);}
+static FQuat HookBulletDiscardTilt(){return FRotator(0,FHookTableLayout::BulletDiscardYaw,0).Quaternion();}
+
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "TableUi.h"
+#include "Engine/Texture2D.h"
+#include "Engine/GameViewportClient.h"
+#include "EngineUtils.h"
+#include "Camera/CameraActor.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/SViewport.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Styling/CoreStyle.h"
+#include "HAL/IConsoleManager.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+// Development-only capture hook for PIE: "HookOrCrook.QA <scenario> [screenshot name]".
+// Reuses the engine-driven RunActionUiSmoke scenarios; not reachable from the game UI.
+static TWeakPtr<SHookFigmaTable> GHookQATable;
+static void RunHookQA(const TArray<FString>& Args,UWorld* World)
+{
+    const TSharedPtr<SHookFigmaTable> Table=GHookQATable.Pin();
+    if(!Table.IsValid()||!World){UE_LOG(LogTemp,Warning,TEXT("HOC_QA no table (start PIE first)"));return;}
+    const FString Scenario=Args.Num()>0?Args[0]:TEXT("clean");
+    const bool Passed=Table->RunActionUiSmoke(Scenario);
+    UE_LOG(LogTemp,Display,TEXT("HOC_QA scenario=%s passed=%d"),*Scenario,Passed);
+    if(Args.Num()>1)
+    {
+        const FString File=FPaths::ProjectSavedDir()/TEXT("Screenshots")/(Args[1]+TEXT(".png"));
+        const float Delay=Args.Num()>2?FCString::Atof(*Args[2]):3.f;
+        FTimerHandle Handle;
+        World->GetTimerManager().SetTimer(Handle,FTimerDelegate::CreateLambda([File]
+        {FScreenshotRequest::RequestScreenshot(File,true,false);UE_LOG(LogTemp,Display,TEXT("HOC_QA screenshot=%s"),*File);}),FMath::Max(.1f,Delay),false);
+    }
+}
+static FAutoConsoleCommandWithWorldAndArgs GHookQACommand(TEXT("HookOrCrook.QA"),
+    TEXT("Development capture: HookOrCrook.QA <scenario> [screenshot name] [delay seconds]"),
+    FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunHookQA));
+#endif
+
+AHookTableGameMode::AHookTableGameMode()
+{
+    DefaultPawnClass=nullptr;
+    PlayerControllerClass=AHookTableController::StaticClass();
+}
+void AHookTableController::BeginPlay()
+{
+    Super::BeginPlay();
+    if(!IsLocalController())return;
+    for(TActorIterator<ACameraActor> It(GetWorld());It;++It){SetViewTarget(*It);break;}
+    for(int Id=0;Id<5;++Id)
+    {
+        const FString Path=FString::Printf(TEXT("/Game/HookOrCrook/Textures/TableUI/T_TableCard_%d.T_TableCard_%d"),Id,Id);
+        UTexture2D* Texture=LoadObject<UTexture2D>(nullptr,*Path);
+        if(!ensure(Texture))return;
+        CardTextures.Add(Texture);
+    }
+    for(int Id=0;Id<5;++Id)
+        FaceMaterials.Add(LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Materials/TableUI/M_TableCard_%d"),Id)));
+    BackMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HookOrCrook/Materials/Cards/M_ActionBack"));
+    FaceMaterials.Reset();
+    for(int32 I=0;I<17;++I)
+        FaceMaterials.Add(LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Materials/Actions/M_Action_%02d"),I)));
+    EdgeMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HookOrCrook/Materials/M_CardEdges"));
+    SelectedEdgeMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HookOrCrook/Materials/M_Brass"));
+    Dice=GetWorld()->SpawnActor<AHookDiceActor>(FHookTableLayout::World(FHookTableLayout::DieCenter(),120.f),FRotator::ZeroRotator);
+    if(Dice)Dice->SetActorScale3D(FVector(FHookTableLayout::DieWidth/240.535f));
+    if(Dice)for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
+    {
+        const auto Mat=It->GetStaticMeshComponent()->GetMaterial(0);
+        if(Mat && Mat->GetName()==TEXT("M_TableDie"))It->SetActorHiddenInGame(true);
+    }
+    BulletDeck=FHookBulletDeckState(GetTypeHash(FGuid::NewGuid()));
+    for(int32 I=0;I<10;++I)
+        BulletMaterials.Add(LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Materials/Bullets/M_Bullet_%02d"),I)));
+    BulletBack=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/HookOrCrook/Materials/Cards/M_BulletBack"));
+    for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
+    {
+        const auto Mat=It->GetStaticMeshComponent()->GetMaterial(0);
+        if(Mat && Mat->GetName()==TEXT("M_TableBulletDeck")){BulletDeckVisual=*It;break;}
+    }
+    for(TActorIterator<AStaticMeshActor> It(GetWorld());It;++It)
+    {
+        const auto Mat=It->GetStaticMeshComponent()->GetMaterial(0);
+        if(Mat&&Mat->GetName()==TEXT("M_TableActionDeck")){ActionDeckVisual=*It;break;}
+    }
+    for(int32 I=0;I<17;++I)InspectActionTextures.Add(LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Textures/Actions/T_Action_%02d"),I)));
+    for(int32 I=0;I<10;++I)InspectBulletTextures.Add(LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Textures/Bullets/T_Bullet_%02d"),I)));
+    for(int32 I=0;I<5;++I)BotPortraitTextures.Add(LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Textures/Bots/T_Bot_%02d"),I)));
+    for(const TCHAR* Name:{TEXT("OpponentAvatar"),TEXT("OpponentBack"),TEXT("OpponentBackTilt")})
+        OpponentTextures.Add(LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Textures/TableUI/T_%s"),Name)));
+    // El tambor de revólver (widget de la mesa) reemplaza al mazo de balas visible.
+    // Los mazos del mapa son estáticos: sin pasarlos a móviles, SetActorLocation no hace nada (aviso "Mobility").
+    if(IsValid(BulletDeckVisual)){BulletDeckVisual->GetRootComponent()->SetMobility(EComponentMobility::Movable);BulletDeckVisual->SetActorLocation(HookDrum(12));BulletDeckVisual->SetActorHiddenInGame(true);}
+    if(IsValid(ActionDeckVisual)){ActionDeckVisual->GetRootComponent()->SetMobility(EComponentMobility::Movable);ActionDeckVisual->SetActorLocation(HookActionDeck(12));}
+    for(const TCHAR* Name:{TEXT("MenuArt"),TEXT("MenuLogo")})MenuTextures.Add(LoadObject<UTexture2D>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Textures/Menu/T_%s"),Name)));
+
+    bShowMouseCursor=true;
+    FInputModeUIOnly Mode;
+    Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    SetInputMode(Mode);
+    const TSharedRef<SHookFigmaTable> RulesTable=SNew(SHookFigmaTable).Controller(this);
+    TableUI=SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
+        [SNew(SBox).WidthOverride(3840).HeightOverride(2160)[RulesTable]];
+    ConsoleCommand(TEXT("ShowFlag.Tonemapper 0"),false);
+    ConsoleCommand(TEXT("ShowFlag.EyeAdaptation 0"),false);
+    ConsoleCommand(TEXT("ShowFlag.Bloom 0"),false);
+    GetWorld()->GetGameViewport()->AddViewportWidgetContent(TableUI.ToSharedRef(),10);
+    UE_LOG(LogTemp,Display,TEXT("HOC_TABLE_UI_READY design=1163:449 cards=5"));
+#if WITH_DEV_AUTOMATION_TESTS
+    GHookQATable=RulesTable;
+    FString Scenario;
+    if(FParse::Value(FCommandLine::Get(),TEXT("HookActionUiQA="),Scenario))
+    {
+        const bool Passed=RulesTable->RunActionUiSmoke(Scenario);
+        UE_LOG(LogTemp,Display,TEXT("HOC_ACTION_UI_SMOKE scenario=%s passed=%d"),*Scenario,Passed);
+        if(Scenario==TEXT("fx_motion"))
+        {
+            FTimerHandle BulletTimer,DiceTimer;
+            GetWorldTimerManager().SetTimer(BulletTimer,FTimerDelegate::CreateWeakLambda(this,[this]{RevealBullet();}),6.6f,false);
+            GetWorldTimerManager().SetTimer(DiceTimer,FTimerDelegate::CreateWeakLambda(this,[this]{ShowRuleDie(0);}),7.4f,false);
+        }
+        if(Scenario==TEXT("rounded_discards"))
+        {
+            FTimerHandle PickTimer;
+            GetWorldTimerManager().SetTimer(PickTimer,FTimerDelegate::CreateWeakLambda(this,[this]
+            {
+                bool Pickable=false;
+                for(const auto& Pair:PhysicalCards)if(IsValid(Pair.Value)&&!Pair.Value->bPlayed&&!Pair.Value->IsHidden())
+                {
+                    FVector2D P;FHitResult Hit;
+                    if(ProjectWorldLocationToScreen(Pair.Value->GetActorLocation(),P)&&GetHitResultAtScreenPosition(P,ECC_Visibility,false,Hit))
+                        if(auto Card=Cast<AHookCardActor>(Hit.GetActor()))Pickable|=!Card->bPlayed&&!Card->IsHidden();
+                }
+                UE_LOG(LogTemp,Display,TEXT("HOC_ROUNDED_CARD_PICKABLE passed=%d"),Pickable);
+            }),6.f,false);
+        }
+        if(Scenario==TEXT("explosion"))
+        {
+            FTimerHandle RevealTimer,HoldTimer,FinishTimer;
+            GetWorldTimerManager().SetTimer(RevealTimer,FTimerDelegate::CreateWeakLambda(this,[this]
+            {BulletDeck.DrawPile.Remove(6);BulletDeck.DrawPile.Add(6);RevealBullet();}),6.2f,false);
+            GetWorldTimerManager().SetTimer(HoldTimer,FTimerDelegate::CreateWeakLambda(this,[this]
+            {UE_LOG(LogTemp,Display,TEXT("HOC_EXPLOSION_HOLDS_REVEAL passed=%d"),IsBulletRevealing()&&!RevealBullet());}),7.7f,false);
+            GetWorldTimerManager().SetTimer(FinishTimer,FTimerDelegate::CreateWeakLambda(this,[this]
+            {UE_LOG(LogTemp,Display,TEXT("HOC_EXPLOSION_FINISHED passed=%d"),!IsBulletRevealing()&&IsValid(RevealedBullet)&&BulletDeck.Discard.Contains(6));FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots/ExplosionFinished.png"),true,false);}),9.4f,false);
+        }
+        if(Scenario==TEXT("explosion")&&FParse::Param(FCommandLine::Get(),TEXT("HookCaptureExplosion")))
+        {
+            for(int32 Frame=0;Frame<40;++Frame)
+            {
+                FTimerHandle FrameTimer;
+                GetWorldTimerManager().SetTimer(FrameTimer,FTimerDelegate::CreateWeakLambda(this,[Frame]
+                {FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/FString::Printf(TEXT("ExplosionFrame_%02d.png"),Frame),true,false);}),6.f+Frame*.08f,false);
+            }
+        }
+        FTimerHandle ScreenshotTimer,ExitTimer;
+        if(!FParse::Param(FCommandLine::Get(),TEXT("HookCaptureExplosion")))GetWorldTimerManager().SetTimer(ScreenshotTimer,FTimerDelegate::CreateWeakLambda(this,[Scenario]
+        {FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir()/TEXT("Screenshots")/(TEXT("ActionUI_")+Scenario+TEXT(".png")),true,false);}),8.f,false);
+        GetWorldTimerManager().SetTimer(ExitTimer,FTimerDelegate::CreateWeakLambda(this,[this]{ConsoleCommand(TEXT("quit"));}),11.f,false);
+    }
+#endif
+}
+void AHookTableController::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if(TableUI.IsValid() && GetWorld() && GetWorld()->GetGameViewport())GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(TableUI.ToSharedRef());
+    GetWorldTimerManager().ClearTimer(RestockTimer);
+    GetWorldTimerManager().ClearTimer(ShuffleTimer);
+    if(IsValid(ActiveRevealFX))ActiveRevealFX->Destroy();
+    if(IsValid(ActiveIllustration))ActiveIllustration->Destroy();
+    if(IsValid(TableSignals))TableSignals->Destroy();
+    TableUI.Reset();
+    Super::EndPlay(Reason);
+}
+
+
+
+
+
+static FVector2D HookViewportPoint(const APlayerController* PC,FVector2D Absolute)
+{
+    const auto Widget=PC->GetWorld()->GetGameViewport()->GetGameViewportWidget();
+    return Widget.IsValid()?Widget->GetCachedGeometry().AbsoluteToLocal(Absolute):Absolute;
+}
+void AHookTableController::HideTableSignals()
+{
+    if(IsValid(TableSignals))TableSignals->SetActorHiddenInGame(true);
+}
+void AHookTableController::UpdateTableSignals(FVector2D Token,FVector2D From,FVector2D To,float ArrowAge)
+{
+    auto WorldPoint=[&](FVector2D Absolute,FVector& Out)
+    {
+        const FVector2D Screen=HookViewportPoint(this,Absolute);FVector Origin,Direction;
+        if(!DeprojectScreenPositionToWorld(Screen.X,Screen.Y,Origin,Direction)||FMath::Abs(Direction.Z)<.01f)return false;
+        Out=Origin+Direction*((180.f-Origin.Z)/Direction.Z);return !Out.ContainsNaN();
+    };
+    FVector T,A,B;if(!WorldPoint(Token,T)||!WorldPoint(From,A)||!WorldPoint(To,B)){HideTableSignals();return;}
+    if(!IsValid(TableSignals))TableSignals=GetWorld()->SpawnActor<AHookTableSignals>();
+    if(!TableSignals)return;
+    TableSignals->SetActorHiddenInGame(false);TableSignals->UpdatePresentation(T,A,B,ArrowAge);
+}
+void AHookTableController::BeginHandLayout()
+{
+    for(auto& Pair:PhysicalCards)if(IsValid(Pair.Value) && !Pair.Value->bPlayed){Pair.Value->SetActorHiddenInGame(true);Pair.Value->SetActorEnableCollision(false);}
+}
+// Rediseño v1, etapa 4: caras de la mano jugables (borde latón) y apagadas (gris al 85 %, brillo al 45 %).
+// Materiales de Scripts/apply_redesign_hand.py; se cargan una vez y se conservan.
+static UMaterialInterface* HookHandFace(int32 Type,bool Play)
+{
+    static TArray<TStrongObjectPtr<UMaterialInterface>> PlayFaces,DimFaces;
+    TArray<TStrongObjectPtr<UMaterialInterface>>& Faces=Play?PlayFaces:DimFaces;
+    if(Faces.IsEmpty())for(int32 I=0;I<17;++I)
+        Faces.Emplace(LoadObject<UMaterialInterface>(nullptr,*FString::Printf(TEXT("/Game/HookOrCrook/Materials/Redesign/Hand/%s_%02d"),Play?TEXT("M_ActionPlay"):TEXT("M_ActionDim"),I)));
+    return Faces.IsValidIndex(Type)?Faces[Type].Get():nullptr;
+}
+void AHookTableController::DisplayPhysicalCard(int32 Id,FVector2D AbsoluteCenter,FVector2D AbsoluteSize,float Angle,bool Raised,bool Selected,int32 Order,bool FaceDown,bool Playable,bool Dimmed)
+{
+    AHookCardActor* Card=PhysicalCards.FindRef(Id);
+    const bool NewCard=!IsValid(Card);
+    if(NewCard){Card=GetWorld()->SpawnActor<AHookCardActor>();Card->CardId=Id;PhysicalCards.Add(Id,Card);}
+    FVector Origin,Direction,SideOrigin,SideDirection;
+    const FVector2D Screen=HookViewportPoint(this,AbsoluteCenter),Side=HookViewportPoint(this,AbsoluteCenter+AbsoluteSize);
+    if(!DeprojectScreenPositionToWorld(Screen.X,Screen.Y,Origin,Direction))return;
+    if(!DeprojectScreenPositionToWorld(Side.X,Side.Y,SideOrigin,SideDirection))return;
+    if(Origin.ContainsNaN() || Direction.ContainsNaN() || SideDirection.ContainsNaN() || FMath::Abs(Direction.Z)<0.01f || FMath::Abs(SideDirection.Z)<0.01f)return;
+    const float Height=140.f+float(Order)*3.f+(Raised?260.f:0.f);
+    const FVector Position=Origin+Direction*((Height-Origin.Z)/Direction.Z);
+    const FVector Other=SideOrigin+SideDirection*((Height-SideOrigin.Z)/SideDirection.Z);
+    const FVector2D Size(FMath::Abs(Other.Y-Position.Y),FMath::Abs(Other.X-Position.X));
+    if(Position.ContainsNaN() || !FMath::IsFinite(Size.X) || !FMath::IsFinite(Size.Y) || Size.X<1 || Size.Y<1)return;
+    const FQuat Facing=FRotator(0,90,0).Quaternion();
+    const FQuat Rotation=Facing*FQuat(FVector::UpVector,Angle);
+    Card->SetActorHiddenInGame(false);Card->SetActorEnableCollision(!FaceDown);
+    UMaterialInterface* Face=FaceDown?BackMaterial.Get():FaceMaterials[(Id/4)%FaceMaterials.Num()].Get();
+    if(!FaceDown&&(Selected||Playable)){if(UMaterialInterface* Brass=HookHandFace((Id/4)%17,true))Face=Brass;}
+    else if(!FaceDown&&Dimmed){if(UMaterialInterface* Dim=HookHandFace((Id/4)%17,false))Face=Dim;}
+    Card->SetAppearance(Face,BackMaterial,EdgeMaterial);
+    Card->SetPose(Position,Rotation,Size,Selected);
+    if(NewCard)Card->StartDeal(HookActionDeck(220));
+}
+int32 AHookTableController::PickPhysicalCard(FVector2D AbsolutePosition) const
+{
+    FHitResult Hit;
+    if(GetHitResultAtScreenPosition(HookViewportPoint(this,AbsolutePosition),ECC_Visibility,false,Hit))
+        if(const auto Card=Cast<AHookCardActor>(Hit.GetActor()))if(!Card->bPlayed && !Card->IsHidden() && !Card->IsDealing())return Card->CardId;
+    return INDEX_NONE;
+}
+void AHookTableController::PlayPhysicalCard(int32 Id)
+{
+    DiscardActionHand(TArray<int32>{Id});
+}
+void AHookTableController::DiscardActionHand(const TArray<int32>& Ids)
+{
+    for(int32 I=0;I<Ids.Num();++I)
+    {
+        AHookCardActor* Card=PhysicalCards.FindRef(Ids[I]);
+        // A remote card is instantiated only AFTER it has become public (played/discarded).
+        if(!IsValid(Card))
+        {
+            Card=GetWorld()->SpawnActor<AHookCardActor>();
+            if(!Card)continue;
+            Card->CardId=Ids[I];PhysicalCards.Add(Ids[I],Card);Card->bPlayed=true;
+            Card->SetActorEnableCollision(false);
+            Card->SetAppearance(FaceMaterials[(Ids[I]/4)%FaceMaterials.Num()],BackMaterial,EdgeMaterial);
+            ActionDiscardIds.Add(Ids[I]);bHasPlayedAction=true;
+            Card->StartReveal(FVector(726,0,180),HookActionDiscard(100+ActionDiscardIds.Num()*2.f),FVector2D(120,172),FHookTableLayout::ActionDiscardSize(),FSimpleDelegate());
+        }
+        else
+        {
+            ActionDiscardIds.Add(Ids[I]);bHasPlayedAction=true;
+            Card->StartDiscard(HookActionDiscard(100+ActionDiscardIds.Num()*2.f),I*.055f);
+        }
+    }
+}
+void AHookTableController::SetActionDeckVisible(bool Visible)
+{if(IsValid(ActionDeckVisual))ActionDeckVisual->SetActorHiddenInGame(!Visible);}
+void AHookTableController::StartActionRestock()
+{
+    const int32 Count=ActionDiscardIds.Num();
+    for(int32 I=Count-1;I>=0;--I)if(auto Card=PhysicalCards.FindRef(ActionDiscardIds[I]))
+        Card->StartRestock(HookActionDeck(30+(Count-I)*2.f),(Count-1-I)*FHookRevealMotion::RewindStagger);
+    UE_LOG(LogTemp,Display,TEXT("HOC_ACTION_REWIND cards=%d"),Count);
+}
+void AHookTableController::ShuffleActions()
+{
+    bHasPlayedAction=false;
+    for(int32 I=0;I<ActionDiscardIds.Num();++I)if(auto Card=PhysicalCards.FindRef(ActionDiscardIds[I]))Card->StartShuffle(I,ActionDiscardIds.Num());
+    UE_LOG(LogTemp,Display,TEXT("HOC_ACTION_SHUFFLE cards=%d"),ActionDiscardIds.Num());
+}
+void AHookTableController::FinishActionRestock()
+{
+    for(int32 Id:ActionDiscardIds)RemovePhysicalCard(Id);
+    ActionDiscardIds.Reset();bHasPlayedAction=false;SetActionDeckVisible(true);
+    UE_LOG(LogTemp,Display,TEXT("HOC_ACTION_RESTOCK_COMPLETE"));
+}
+void AHookTableController::RemovePhysicalCard(int32 Id)
+{
+    if(auto Card=PhysicalCards.FindRef(Id))Card->Destroy();
+    PhysicalCards.Remove(Id);
+    bHasPlayedAction=false;
+    for(const auto& Pair:PhysicalCards)if(IsValid(Pair.Value)&&Pair.Value->bPlayed){bHasPlayedAction=true;break;}
+}
+void AHookTableController::ReconcileActionDiscard(const TArray<int32>& Ids)
+{
+    // Draw-and-discard effects can leave a new discard after a recycle in the same resolution.
+    const auto Old=ActionDiscardIds;
+    for(int32 Id:Old)if(!Ids.Contains(Id))RemovePhysicalCard(Id);
+    ActionDiscardIds=Ids;bHasPlayedAction=!Ids.IsEmpty();
+    for(int32 I=0;I<Ids.Num();++I)
+    {
+        const int32 Id=Ids[I];auto Card=PhysicalCards.FindRef(Id);
+        if(!IsValid(Card)){Card=GetWorld()->SpawnActor<AHookCardActor>();if(!Card)continue;PhysicalCards.Add(Id,Card);}
+        Card->CardId=Id;Card->bPlayed=true;Card->SetActorHiddenInGame(false);Card->SetActorEnableCollision(false);
+        Card->SetAppearance(FaceMaterials[Id/4],BackMaterial,EdgeMaterial);
+        Card->SetPose(HookActionDiscard(102+I*2.f),FRotator(0,90,0).Quaternion(),FHookTableLayout::ActionDiscardSize(),false);
+    }
+}
+void AHookTableController::ResetPhysicalCards()
+{
+    for(auto& Pair:PhysicalCards)if(IsValid(Pair.Value))Pair.Value->Destroy();PhysicalCards.Empty();bHasPlayedAction=false;
+}
+
+
+
+
+
+
+bool AHookTableController::RollDie(){return IsValid(Dice)&&Dice->Roll();}
+bool AHookTableController::IsDieRolling() const {return IsValid(Dice)&&Dice->IsRolling();}
+bool AHookTableController::HasDieResult() const {return IsValid(Dice)&&Dice->GetLastFace()!=INDEX_NONE;}
+FString AHookTableController::DieStatus() const
+{
+    if(IsDieRolling())return TEXT("Lanzando...");
+    if(!HasDieResult())return TEXT("Lanzar dado");
+    return FHookDiceState::IsMarked(Dice->GetLastFace())?TEXT("ÉXITO"):TEXT("FALLO");
+}
+
+bool AHookTableController::IsBulletRevealing() const {return BulletDeck.bRevealing||IsValid(ActiveIllustration);}
+bool AHookTableController::RevealBullet()
+{
+    if(IsBulletRevealing()||BulletDeck.bRestocking||BulletDeck.DrawPile.IsEmpty()||!BulletBack||BulletMaterials.Num()!=10)return false;
+    for(auto Material:BulletMaterials)if(!Material)return false;
+    auto NewCard=GetWorld()->SpawnActor<AHookCardActor>();
+    if(!NewCard)return false;
+    if(!BulletDeck.Reveal()){NewCard->Destroy();return false;}
+    if(IsValid(BulletDeckVisual))BulletDeckVisual->SetActorHiddenInGame(true);
+    BulletDiscardActors.Add(NewCard);
+    RevealedBullet=NewCard;NewCard->bPlayed=true;NewCard->SetActorEnableCollision(false);
+    NewCard->SetAppearance(BulletMaterials[FHookBulletDeckState::TypeOf(BulletDeck.Current)],BulletBack,EdgeMaterial);
+    BulletRevealStarted=GetWorld()->GetTimeSeconds();
+    NewCard->StartReveal(HookDrum(30),
+        HookBulletDiscard(100.f+BulletDiscardActors.Num()*2.f),
+        FVector2D(150,214),FHookTableLayout::BulletDiscardSize(),
+        FSimpleDelegate::CreateWeakLambda(this,[this]
+        {
+            BulletDeck.Finish();
+            if(IsValid(RevealedBullet))
+            {
+                RevealedBullet->SetPose(RevealedBullet->GetActorLocation(),HookBulletDiscardTilt(),FHookTableLayout::BulletDiscardSize(),false);
+                if(IsValid(ActiveRevealFX))ActiveRevealFX->Destroy();
+                if(IsValid(ActiveIllustration))ActiveIllustration->Destroy();
+                if(CurrentBulletType()==2)
+                {
+                    ActiveIllustration=GetWorld()->SpawnActor<AHookIllustratedBulletFX>(RevealedBullet->GetActorLocation()+FVector(0,0,5),RevealedBullet->GetActorRotation());
+                    UE_LOG(LogTemp,Display,TEXT("HOC_ILLUSTRATED_EXPLOSION_STARTED duration=1.45"));
+                }
+                else ActiveRevealFX=GetWorld()->SpawnActor<AHookRevealBurst>(
+                    RevealedBullet->GetActorLocation()+FVector(0,0,120),FRotator::ZeroRotator);
+                if(CurrentBulletType()!=2)UE_LOG(LogTemp,Display,TEXT("HOC_REVEAL_BURST_STARTED rays=30 duration=0.9"));
+            }
+            UE_LOG(LogTemp,Display,TEXT("HOC_BULLET_REVEALED physical=%d type=%d remaining=%d"),BulletDeck.Current,FHookBulletDeckState::TypeOf(BulletDeck.Current),BulletDeck.DrawPile.Num());
+        }));
+    return true;
+}
+bool AHookTableController::RestockBullets()
+{
+    if(IsBulletRevealing()||!BulletDeck.BeginRestock())return false;
+    BulletRevealStarted=-100;
+    const int32 Count=BulletDiscardActors.Num();
+    for(int32 I=Count-1;I>=0;--I)
+        if(IsValid(BulletDiscardActors[I]))BulletDiscardActors[I]->StartRestock(
+            HookDrum(30.f+(Count-I)*2.f),(Count-1-I)*FHookRevealMotion::RewindStagger);
+    GetWorldTimerManager().SetTimer(RestockTimer,FTimerDelegate::CreateWeakLambda(this,[this]
+    {
+        bBulletShuffling=true;
+        for(int32 I=0;I<BulletDiscardActors.Num();++I)
+            if(IsValid(BulletDiscardActors[I]))BulletDiscardActors[I]->StartShuffle(I,BulletDiscardActors.Num());
+        UE_LOG(LogTemp,Display,TEXT("HOC_BULLET_SHUFFLE_STARTED cards=%d"),BulletDiscardActors.Num());
+        GetWorldTimerManager().SetTimer(ShuffleTimer,FTimerDelegate::CreateWeakLambda(this,[this]
+        {
+            BulletDeck.FinishRestock();bBulletShuffling=false;
+            for(auto Card:BulletDiscardActors)if(IsValid(Card))Card->Destroy();
+            BulletDiscardActors.Empty();RevealedBullet=nullptr;
+            if(IsValid(BulletDeckVisual))BulletDeckVisual->SetActorHiddenInGame(true);
+            UE_LOG(LogTemp,Display,TEXT("HOC_BULLET_RESTOCKED remaining=%d discard=%d"),BulletDeck.DrawPile.Num(),BulletDeck.Discard.Num());
+        }),FHookShuffleMotion::Duration+.08f,false);
+    }),FHookRevealMotion::RewindDuration+.08f+FMath::Max(0,Count-1)*FHookRevealMotion::RewindStagger,false);
+    return true;
+}
+
+FString AHookTableController::BulletStatus() const
+{
+    if(bBulletShuffling)return TEXT("Barajando...");
+    if(BulletDeck.bRestocking)return TEXT("Rebobinando...");
+    if(BulletDeck.bRevealing)return TEXT("Revelando...");
+    return BulletDeck.DrawPile.IsEmpty()?TEXT("Recargar mazo"):TEXT("Revelar bala");
+}
+
+
+float AHookTableController::BulletRevealAge() const {return float(GetWorld()->GetTimeSeconds()-BulletRevealStarted);}
+
+void AHookTableController::ResetMatchPresentation()
+{
+    GetWorldTimerManager().ClearTimer(RestockTimer);GetWorldTimerManager().ClearTimer(ShuffleTimer);
+    if(IsValid(ActiveRevealFX))ActiveRevealFX->Destroy();
+    if(IsValid(ActiveIllustration))ActiveIllustration->Destroy();
+    ActiveRevealFX=nullptr;
+    if(IsValid(TableSignals))TableSignals->Destroy();
+    TableSignals=nullptr;
+    ResetPhysicalCards();ActionDiscardIds.Reset();
+    for(auto Card:BulletDiscardActors)if(IsValid(Card))Card->Destroy();
+    BulletDiscardActors.Reset();RevealedBullet=nullptr;bBulletShuffling=false;BulletRevealStarted=-100;
+    BulletDeck=FHookBulletDeckState(GetTypeHash(FGuid::NewGuid()));
+    if(IsValid(BulletDeckVisual))BulletDeckVisual->SetActorHiddenInGame(true);
+    SetActionDeckVisible(true);
+}
+
+void AHookTableController::RetireCurrentBullet()
+{
+    if(!BulletDeck.RetireCurrent())return;
+    if(IsValid(RevealedBullet)){BulletDiscardActors.Remove(RevealedBullet);RevealedBullet->Destroy();}
+    RevealedBullet=BulletDiscardActors.IsEmpty()?nullptr:BulletDiscardActors.Last();
+    BulletRevealStarted=-100;
+    UE_LOG(LogTemp,Display,TEXT("HOC_BULLET_REMOVED physical=6"));
+}
+
+
+
+
+
+
+bool AHookTableController::ShowRuleDie(int32 Face){return IsValid(Dice)&&Dice->RollTo(Face);}
+void AHookTableController::RefreshBulletRulesPresentation()
+{
+    for(auto Card:BulletDiscardActors)if(IsValid(Card))Card->Destroy();
+    BulletDiscardActors.Reset();RevealedBullet=nullptr;
+    for(int32 Id:BulletDeck.Discard)
+    {
+        auto Card=GetWorld()->SpawnActor<AHookCardActor>();if(!Card)continue;
+        Card->bPlayed=true;Card->SetActorEnableCollision(false);
+        Card->SetAppearance(BulletMaterials[FHookBulletDeckState::TypeOf(Id)],BulletBack,EdgeMaterial);
+        Card->SetPose(HookBulletDiscard(102+BulletDiscardActors.Num()*2.f),HookBulletDiscardTilt(),FHookTableLayout::BulletDiscardSize(),false);
+        BulletDiscardActors.Add(Card);RevealedBullet=Card;
+    }
+    if(IsValid(BulletDeckVisual))BulletDeckVisual->SetActorHiddenInGame(true);
+}
