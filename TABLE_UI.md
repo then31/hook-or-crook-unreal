@@ -827,3 +827,14 @@ El usuario pidió: "talvez que mantengas los iconos negro y blanco para mejor co
   - HookOrCrook.* 33/33.
   - QA con passed=1: `spectator_basic` (con el PIE recién abierto), `rounded_discards`, `moment_defense`, `verify_explorer_bullets`, `verify_defense_flow` y `moment_impact`.
 - **Capturas:** `Saved/Screenshots/Bullet_icons_table/defense/spectator/explorer/flow/impact.png`.
+
+## Compilación limpia y `spectator_basic` estable — 15/12/2026
+
+- **Compilación completa** (`Build.bat HookOrCrookEditor Win64 Development`) con el editor cerrado: quedan atrás los parches de Live Coding que causaron los dos cierres (`SHookFigmaTable::Pirata()` leyendo `PirataComposite` en la estructura vieja). Regla desde ahora: si un cambio agrega o mueve miembros de una clase con instancias vivas, se compila completo con el editor cerrado.
+- **Por qué fallaba `spectator_basic` según el orden:**
+  - `shown=0`: `SpectatorBeatKey` (qué disparo ya recibió la pausa extra de lectura) no se borraba. Si el disparo nuevo tenía la misma clave (objetivo × 100000 + número de efecto, como al repetir la escena), no se aplicaba la pausa. En una partida real le pasaba lo mismo al primer disparo de una partida nueva. Corrección: `ResetSpectatorShot()` también pone `SpectatorBeatKey=INDEX_NONE` (`SpectatorUi.inl`).
+  - `ConservesCards` falso: la preparación de las escenas de espectador (`TableUi.h`) no devolvía al mazo una carta que la escena anterior dejó en `ResolvingCard`. Ahora la devuelve. Es solo código de QA; no se tocó `LocalDuelState.h`.
+- **Resultado:**
+  - HookOrCrook.* 33/33.
+  - `spectator_basic` pasa dos veces seguidas, después de `moment_defense`, después de `verify_restock` y después de las otras escenas de espectador.
+  - QA con passed=1: `spectator_respond`, `spectator_multi`, `spectator_setting`, `rounded_discards`, `moment_defense`, `verify_restock`, `log_left`, `rivals5`, `verify_defense_flow`, `assist`, `screen_victory` y `screen_home`.

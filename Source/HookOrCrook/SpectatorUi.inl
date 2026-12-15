@@ -59,6 +59,8 @@
     void ResetSpectatorShot()
     {
         SpectatorOrder.Reset();SpectatorResults.Reset();SpectatorKey=INDEX_NONE;SpectatorDefender=INDEX_NONE;
+        // Sin esto, el primer disparo de otra partida con la misma clave (objetivo y efecto) no recibía la pausa de lectura.
+        SpectatorBeatKey=INDEX_NONE;
         for(int32 P=0;P<6;++P)SpectatorLastDefense[P]=-1;
     }
     // Al cambiar de objetivo, anota cómo terminó el anterior (−1, bloqueó, esquivó, desvió).

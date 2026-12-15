@@ -645,6 +645,8 @@ public:
             {
                 for(int32 P=0;P<Duel.PlayerCount;++P){Duel.Draw.Append(Duel.Hands[P]);Duel.Hands[P].Reset();}
                 for(const auto& A:Duel.Stack)Duel.Draw.Add(A.Card);
+                // Una carta que la escena anterior dejó a medio resolver vuelve al mazo (si no, ConservesCards falla según el orden).
+                if(Duel.ResolvingCard!=INDEX_NONE){Duel.Draw.Add(Duel.ResolvingCard);Duel.ResolvingCard=INDEX_NONE;}
                 Duel.Draw.Append(Duel.Discard);Duel.Discard.Reset();Duel.Stack.Reset();Duel.Effects.Reset();ResetSpectatorShot();
                 for(int32 Id:LocalHand){Duel.Draw.Remove(Id);Duel.Hands[0].Add(Id);}
                 for(int32 P=1;P<Duel.PlayerCount;++P)for(int32 K=0;K<3;++K)Duel.Hands[P].Add(Duel.Draw.Pop());
