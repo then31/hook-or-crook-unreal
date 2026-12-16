@@ -4,9 +4,10 @@
     int32 PreviousHover=INDEX_NONE,StackInspectSerial=INDEX_NONE,StackOffset=0;
     // Rediseño v1 (verificación): la pila ocupa la franja derecha bajo las placas (RightBandRect), sin tapar a ningún rival.
     // Panel compacto (pedido del usuario, 15/12/2026): mide lo que muestra, miniaturas pequeñas a la izquierda
-    // y el texto de la acción inspeccionada a la derecha. Arriba queda pegado bajo las placas, como antes.
+    // y el texto de la acción inspeccionada a la derecha. Va pegado abajo, justo encima del botón (pedido del usuario, 16/12/2026).
     static constexpr float StackCellH=112.f,StackCellW=StackCellH*350.f/495.f,StackHeaderH=62.f;
-    float StackTextX() const {return RightBandRect().Min.X+24+2*StackCellW+12+28;}
+    int32 StackCols() const {return FMath::Min(Duel.Stack.Num()-StackOffset,4)>1?2:1;}
+    float StackTextX() const {return RightBandRect().Min.X+24+StackCols()*StackCellW+(StackCols()-1)*12+28;}
     float StackTextW() const {return RightBandRect().Max.X-24-StackTextX();}
     TArray<FString> StackEffectLines(int32 Index) const
     {
@@ -25,11 +26,11 @@
         const bool Cancels=Duel.Stack.IsValidIndex(Index)&&Duel.Stack[Index].Card/4==4;
         const float TextH=30+48+(Cancels?34:0)+40+StackEffectLines(Index).Num()*33;
         const float H=StackHeaderH+FMath::Max(GridH,TextH)+16+StackFootLines().Num()*38+18;
-        return FBox2D(B.Min,FVector2D(B.Max.X,FMath::Min(B.Max.Y,B.Min.Y+H)));
+        return FBox2D(FVector2D(B.Min.X,FMath::Max(B.Min.Y,B.Max.Y-H)),B.Max);
     }
     FBox2D StackCellRect(int32 Cell) const
     {
-        const FBox2D B=RightBandRect();
+        const FBox2D B=StackPanelRect();
         const FVector2D Q(B.Min.X+24+(Cell%2)*(StackCellW+12),B.Min.Y+StackHeaderH+(Cell/2)*(StackCellH+12));
         return FBox2D(Q,Q+FVector2D(StackCellW,StackCellH));
     }
