@@ -68,11 +68,31 @@
     }
     void DrawCleanFeed(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
-        // Historial siempre visible a la izquierda (pedido del usuario, 15/12/2026): más estrecho y sin botón propio;
-        // se muestra u oculta solo con el botón de arriba a la derecha (o la tecla L) y la preferencia se guarda.
+        // Cajón del historial (pedido del usuario, 16/12/2026): la pestaña siempre asoma en el borde izquierdo
+        // y el panel entra deslizándose al pulsarla (o con L). Empieza cerrado en cada partida.
+        if(FeedTabShown())
+        {
+            const FBox2D T=HistoryButtonRect();const bool Hover=T.IsInside(AimMouse)||bFeedExpanded;
+            const FSlateBrush& Brush=Hover?FeedTabHoverBrush:FeedTabBrush;
+            FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(T.GetSize()+FVector2D(20,0),FSlateLayoutTransform(T.Min-FVector2D(20,0))),&Brush,ESlateDrawEffect::None,Fill(Brush));
+            const FVector2D C=T.GetCenter()+FVector2D(0,-34);const FLinearColor Stroke=Hex(TEXT("E8C98A"));
+            SignalLines(G,E,L+3,{C+FVector2D(-16,-14),C+FVector2D(16,-14)},Stroke,4.5f);
+            SignalLines(G,E,L+3,{C+FVector2D(-16,0),C+FVector2D(16,0)},Stroke,4.5f);
+            SignalLines(G,E,L+3,{C+FVector2D(-16,14),C+FVector2D(4,14)},Stroke,4.5f);
+            const FVector2D A=T.GetCenter()+FVector2D(0,46);const float D=bFeedExpanded?-1.f:1.f; // flecha: hacia dentro o hacia fuera
+            SignalLines(G,E,L+3,{A+FVector2D(-8*D,-16),A+FVector2D(8*D,0),A+FVector2D(-8*D,16)},Hex(TEXT("E8B84A")),4.5f);
+            if(T.IsInside(AimMouse))
+            {
+                const FString Tip=bFeedExpanded?TEXT("Ocultar historial · L"):TEXT("Historial · L");const FSlateFontInfo F=Barlow(32,600);const FVector2D S=Measure(Tip,F);
+                const FVector2D P(T.Max.X+16,T.GetCenter().Y-S.Y*.5f-10);
+                FSlateDrawElement::MakeBox(E,L+4,G.ToPaintGeometry(S+FVector2D(36,20),FSlateLayoutTransform(P)),&FeedTabBrush,ESlateDrawEffect::None,Fill(FeedTabBrush));
+                TextAt(G,E,L+5,Tip,F,P+FVector2D(18,10),Hex(TEXT("F3E6CF")));
+            }
+        }
         if(!FeedShown())return;
-        const FBox2D R=FeedRect();const FVector2D Origin=R.Min,Size=R.GetSize();const float TextW=Size.X-48;
-        FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(Size,FSlateLayoutTransform(Origin)),&DetailBrush,ESlateDrawEffect::None,Fill(DetailBrush));
+        const FBox2D R=FeedRect();const FVector2D Origin=R.Min,Size=R.GetSize();const float TextW=Size.X-48-24;
+        // Pegado al borde: el panel arranca 24 px antes del borde para que no se vea su esquina redondeada izquierda.
+        FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(Size+FVector2D(24,0),FSlateLayoutTransform(Origin-FVector2D(24,0))),&FeedPanelBrush,ESlateDrawEffect::None,Fill(FeedPanelBrush));
         TextAt(G,E,L+1,TEXT("HISTORIAL"),SpacedBarlow(30,700),Origin+FVector2D(24,20),Hex(TEXT("E8B84A")));
         const FSlateFontInfo KindFont=SpacedBarlow(22,700),Body=Barlow(28,500),Foot=Barlow(24,500);
         float Y=72;
@@ -143,15 +163,17 @@
     }
     static FBox2D LogTabRect(){return FBox2D(FVector2D(40,1238),FVector2D(250,1292));}
     static FBox2D LogAllRect(){return FBox2D(FVector2D(262,1238),FVector2D(400,1292));}
-    static FBox2D FeedCloseRect(){const FBox2D R=FeedRect();return FBox2D(FVector2D(R.Max.X-170,R.Min.Y+14),FVector2D(R.Max.X-20,R.Min.Y+74));}
     // Se oculta solo en los momentos a pantalla completa y con el explorador de descartes abierto.
     bool LogColumnAllowed() const {return bDuel&&InspectSlot==INDEX_NONE&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&!VictoryShown();}
     // La pestaña REGISTRO, "Ver todo" y la tira de eventos se reemplazan por el historial siempre visible.
     bool LogTabsShown() const {return false;}
-    bool FeedShown() const {return bDuel&&bFeedExpanded&&(LogColumnAllowed()||bVictoryLog);}
+    bool FeedShown() const {return bDuel&&FeedSlide>.001f&&(LogColumnAllowed()||bVictoryLog);}
+    FSlateRoundedBoxBrush FeedPanelBrush{Hex(TEXT("1B0D09"),.96f),FVector4(0,18,18,0),Hex(TEXT("7A5A2E")),3.f};
+    FSlateRoundedBoxBrush FeedTabBrush{Hex(TEXT("1B0D09"),.94f),FVector4(0,18,18,0),Hex(TEXT("7A5A2E")),3.f};
+    FSlateRoundedBoxBrush FeedTabHoverBrush{Hex(TEXT("2A160E"),.96f),FVector4(0,18,18,0),Hex(TEXT("E8B84A")),3.f};
     bool EventStripShown() const {return LogTabsShown()&&!bLogHidden;}
     static FBox2D EventStripRect(){return FBox2D(FVector2D(60,1306),FVector2D(1180,1516));}
-    void ToggleLog(){bFeedExpanded=!bFeedExpanded;FeedOffset=0;SetLogHidden(!bFeedExpanded);}
+    void ToggleLog(){bFeedExpanded=!bFeedExpanded;FeedOffset=0;bLogHidden=!bFeedExpanded;} // cajón: no se guarda, siempre empieza cerrado
     void OpenFullLog(){bFeedExpanded=true;FeedOffset=0;}
     // Clic en la pestaña, en "Ver todo" o en "Cerrar" del historial completo.
     bool LogClick(FVector2D P)

@@ -109,10 +109,10 @@
         // solo queda mientras se lee el registro desde esa pantalla.
         if(Duel.Phase==EHookDuelPhase::Finished&&bVictoryLog)
         {
-            FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(1620,380),FSlateLayoutTransform(FVector2D(1110,690))),&PanelBox,ESlateDrawEffect::None,FLinearColor(.005f,.007f,.01f,.96f));
-            const auto Color=Duel.Winner==0?SignalGold():FLinearColor(.72f,.77f,.85f,1);
-            SignalText(G,E,L+1,Duel.Winner==0?TEXT("VICTORIA"):Duel.Winner<0?TEXT("EMPATE"):TEXT("FIN DE PARTIDA"),FVector2D(1920,810),70,Color);
-            SignalText(G,E,L+1,CastNames(Duel.Message),FVector2D(1920,940),32,FLinearColor(.85f,.85f,.87f,1));
-            SignalLines(G,E,L+1,{FVector2D(1460,1000),FVector2D(2380,1000)},Color,1.5f);
+            // Estilo de las pantallas principales (16/12/2026).
+            FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(1620,380),FSlateLayoutTransform(FVector2D(1110,690))),&SetupPanelBrush,ESlateDrawEffect::None,Fill(SetupPanelBrush));
+            TextCentered(G,E,L+1,Duel.Winner==0?TEXT("Victoria"):Duel.Winner<0?TEXT("Empate"):TEXT("Fin de la partida"),Pirata(110),FVector2D(1920,800),Duel.Winner==0?UiGold():UiCream());
+            SignalLines(G,E,L+1,{FVector2D(1460,880),FVector2D(2380,880)},Hex(TEXT("6A4A26")),2.f);
+            TextWrapped(G,E,L+1,CastNames(Duel.Message),Barlow(40,500),FVector2D(1170,910),1500,50,UiBody(),true);
         }
     }

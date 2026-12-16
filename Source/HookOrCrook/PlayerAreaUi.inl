@@ -31,13 +31,19 @@
     static FBox2D SecondaryRect(){return FBox2D(FVector2D(2976,2068),FVector2D(3744,2142));}
     static bool OverPrimary(FVector2D P){return PrimaryRect().IsInside(P);}
     static bool OverSecondary(FVector2D P){return SecondaryRect().IsInside(P);}
-    static FBox2D HistoryButtonRect(){return FBox2D(FVector2D(3519,58),FVector2D(3634,173));}
     static FBox2D MenuButtonRect(){return FBox2D(FVector2D(3658,58),FVector2D(3773,173));}
-    static bool OverHistoryButton(FVector2D P){return HistoryButtonRect().IsInside(P);}
+    // Historial como cajón lateral (pedido del usuario, 16/12/2026): cerrado al empezar, pegado al borde izquierdo;
+    // solo asoma la pestaña. Al pulsarla (o L) entra deslizándose y la pestaña viaja con su borde.
+    static constexpr float FeedW=520.f,FeedTop=330.f,FeedBottom=1500.f,FeedTabW=72.f,FeedTabTop=340.f,FeedTabH=200.f;
+    float FeedSlide=0; // 0 = fuera de la vista, 1 = dentro
+    float FeedEase() const {const float S=FMath::Clamp(FeedSlide,0.f,1.f);return 1-FMath::Pow(1-S,3.f);}
+    float FeedX() const {return -FeedW*(1-FeedEase());}
+    bool FeedTabShown() const {return bDuel&&LogColumnAllowed();}
+    FBox2D HistoryButtonRect() const {const float X=FeedX()+FeedW;return FBox2D(FVector2D(X,FeedTabTop),FVector2D(X+FeedTabW,FeedTabTop+FeedTabH));}
+    bool OverHistoryButton(FVector2D P) const {return FeedTabShown()&&HistoryButtonRect().IsInside(P);}
     // Rediseño v1 (verificación): nada tapa a los rivales. El historial va en la columna izquierda,
     // entre la cabecera del turno y tu retrato; el detalle de carta y la pila, en la franja derecha bajo las placas.
-    static FBox2D FeedRect(){return FBox2D(FVector2D(40,330),FVector2D(560,1500));} // historial siempre visible a la izquierda, más estrecho (15/12/2026)
-    static FVector2D FeedOrigin(){return FeedRect().Min;}
+    FBox2D FeedRect() const {return FBox2D(FVector2D(FeedX(),FeedTop),FVector2D(FeedX()+FeedW,FeedBottom));}
     static constexpr float BandLeft=2976.f,BandRight=3776.f,BandBottom=1888.f;
     float RightBandTop() const
     {
@@ -132,7 +138,7 @@
     void DrawTopButtons(const FGeometry& G,FSlateWindowElementList& E,int32 L,bool bHistory=true) const
     {
         const FLinearColor Stroke=Hex(TEXT("E8C98A"));
-        for(int32 B=bHistory?0:1;B<2;++B)
+        for(int32 B=1;B<2;++B) // el historial ya no va arriba: es la pestaña del cajón izquierdo
         {
             const FBox2D R=B==0?HistoryButtonRect():MenuButtonRect();const bool Hover=R.IsInside(AimMouse)||(B==0&&bFeedExpanded);
             const FSlateBrush& Brush=Hover?TopButtonHoverBrush:TopButtonBrush;

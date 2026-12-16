@@ -52,7 +52,7 @@
         UE_LOG(LogTemp,Display,TEXT("HOC_MATCH seed=%d players=%d difficulty=%d rules=v0.5-simulation-port-20261005"),Seed,BotCount+1,BotDifficulty);
         Duel=FHookLocalDuel(Seed,BotCount+1,BotDifficulty);Duel.Bullets=&Controller->GetBulletRulesState();BulletSeenRevision=0;MenuScreen=0;bDuel=true;ResetFalls();bVictoryLog=false;bDuelPendingShot=false;bDuelRecycling=false;DuelSeenRecycle=0;InspectSlot=INDEX_NONE;
         for(int32 P=0;P<6;++P){PreviousWounds[P]=WoundDelta[P]=0;WoundChanged[P]=-100;}PreviousTarget=INDEX_NONE;AimChanged=-100;LastVisualTurn=INDEX_NONE;DieFxTime=-100;SeenActionSerial=0;FlightCard=INDEX_NONE;ActionFlightTime=-100;for(int32 P=0;P<6;++P){PreviousStateBits[P]=0;StateFxTime[P]=-100;}
-        FeedOffset=FeedSeen=0;bFeedExpanded=!bLogHidden;StackOffset=0;StackInspectSerial=INDEX_NONE;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();
+        FeedOffset=FeedSeen=0;bFeedExpanded=false;FeedSlide=0;bLogHidden=true;StackOffset=0;StackInspectSerial=INDEX_NONE;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();
     }
     void ExitDuel()
     {

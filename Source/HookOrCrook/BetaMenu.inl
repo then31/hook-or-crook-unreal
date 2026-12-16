@@ -117,6 +117,34 @@
         const FVector2D S=Measure(Label,F);
         TextAt(G,E,L+1,Label,F,R.GetCenter()-S*.5f+FVector2D(0,-8),Hex(TEXT("FFF4DE"),Alpha));
     }
+    // --- Estilo común de las ventanas emergentes (pedido del usuario, 16/12/2026) ---
+    // Las pantallas principales son la referencia: fondo oscurecido, panel del saloon (SetupPanelBrush), títulos en Pirata,
+    // texto en Barlow, botón principal pólvora (DrawPowderButton) y secundarios con borde de latón (DrawSecondaryButton).
+    static FLinearColor UiCream(){return Hex(TEXT("FFF4DE"));}
+    static FLinearColor UiBody(){return Hex(TEXT("E8D6B8"));}
+    static FLinearColor UiMuted(){return Hex(TEXT("A8916E"));}
+    static FLinearColor UiGold(){return Hex(TEXT("E8B84A"));}
+    void DrawModalFrame(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FBox2D& R,float Dim=.82f) const
+    {
+        FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(),FCoreStyle::Get().GetBrush("WhiteBrush"),ESlateDrawEffect::None,Hex(TEXT("0A0503"),Dim));
+        FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&SetupPanelBrush,ESlateDrawEffect::None,Fill(SetupPanelBrush));
+    }
+    void DrawSecondaryButton(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FBox2D& R,const FString& Label,bool bFocus,float Px=46.f,bool bEnabled=true) const
+    {
+        const FSlateBrush& B=!bEnabled?MenuDisabledBrush:bFocus?MenuSecondaryHoverBrush:MenuSecondaryBrush;
+        FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&B,ESlateDrawEffect::None,Fill(B));
+        FSlateFontInfo F=Barlow(Px,600);while(Px>24&&Measure(Label,F).X>R.GetSize().X-40){Px-=2;F=Barlow(Px,600);}
+        const FVector2D S=Measure(Label,F);
+        TextAt(G,E,L+1,Label,F,R.GetCenter()-S*.5f,!bEnabled?Hex(TEXT("8A7A62")):bFocus?UiCream():UiBody());
+    }
+    void TextCentered(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FString& T,const FSlateFontInfo& F,FVector2D Center,FLinearColor C) const
+    {const FVector2D S=Measure(T,F);TextAt(G,E,L,T,F,Center-S*.5f,C);}
+    // Texto partido en líneas a un ancho; devuelve la Y donde termina.
+    float TextWrapped(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FString& T,const FSlateFontInfo& F,FVector2D P,float Width,float LineH,FLinearColor C,bool bCenter=false) const
+    {
+        for(const FString& Row:WrapWords(T,F,Width)){if(bCenter)TextCentered(G,E,L,Row,F,FVector2D(P.X+Width*.5f,P.Y+LineH*.5f),C);else TextAt(G,E,L,Row,F,P,C);P.Y+=LineH;}
+        return P.Y;
+    }
     void DrawMenu(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
         if(MenuScreen==2){DrawSetupScreen(G,E,L);return;}

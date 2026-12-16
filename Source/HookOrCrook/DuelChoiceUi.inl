@@ -44,65 +44,65 @@
     }
     void DrawActionChoice(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
-        const auto White=FCoreStyle::Get().GetBrush("WhiteBrush");const auto Gold=FLinearColor(1,.7f,.2f,1);
-        FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(),White,ESlateDrawEffect::None,FLinearColor(0,0,0,.9f));
-        FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(2800,1800),FSlateLayoutTransform(FVector2D(520,180))),&ModalBorder,ESlateDrawEffect::None,FLinearColor(.004f,.006f,.01f,1));
-        auto Text=[&](const FString& V,FVector2D P,int32 Size,FLinearColor Color)
-        {auto Font=FCoreStyle::GetDefaultFontStyle("Regular",Size);FSlateDrawElement::MakeText(E,L+3,G.ToPaintGeometry(FVector2D(2500,70),FSlateLayoutTransform(P)),V,Font,ESlateDrawEffect::None,Color);};
-        auto Wrapped=[&](const FString& V,FVector2D P,float Width,int32 Size,FLinearColor Color)
+        // Estilo de las pantallas principales (16/12/2026): panel del saloon, Pirata/Barlow, botón pólvora y secundarios.
+        // Las zonas de clic no cambian (ActionChoiceClick).
+        const FLinearColor Gold=UiGold();
+        DrawModalFrame(G,E,L,FBox2D(FVector2D(520,180),FVector2D(3320,1980)));
+        FString CardName,Instruction;
+        if(Duel.ChoiceTitle.Split(TEXT(" · "),&CardName,&Instruction))
         {
-            const auto Font=FCoreStyle::GetDefaultFontStyle("Regular",Size);TArray<FString> Words;V.ParseIntoArrayWS(Words);FString Line;
-            for(const auto& Word:Words){auto Next=Line.IsEmpty()?Word:Line+TEXT(" ")+Word;if(!Line.IsEmpty()&&FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Next,Font).X>Width){Text(Line,P,Size,Color);P.Y+=Size*1.6f;Line=Word;}else Line=Next;}if(!Line.IsEmpty())Text(Line,P,Size,Color);
-        };
-        Wrapped(Duel.ChoiceTitle,FVector2D(640,265),2210,39,Gold);
-        Text(ChoiceIsPlayer()?TEXT("Selecciona un jugador y confirma"):TEXT("Selecciona para ver los detalles · confirma para elegir"),FVector2D(640,400),29,FLinearColor(.7f,.73f,.77f,1));
-        if(Duel.CanCancelChoice())Text(TEXT("Cancelar [Esc]"),FVector2D(2940,280),27,FLinearColor::White);
+            TextAt(G,E,L+3,CardName.ToUpper(),SpacedBarlow(32,700),FVector2D(640,236),Gold);
+            Instruction=Instruction.Left(1).ToUpper()+Instruction.Mid(1);
+        }
+        else Instruction=Duel.ChoiceTitle;
+        TextWrapped(G,E,L+3,Instruction,Pirata(84),FVector2D(640,282),2200,92,UiCream());
+        TextAt(G,E,L+3,ChoiceIsPlayer()?TEXT("Selecciona un jugador y confirma"):TEXT("Selecciona para ver los detalles · confirma para elegir"),Barlow(36,500),FVector2D(640,404),UiMuted());
+        if(Duel.CanCancelChoice()){const FBox2D C(FVector2D(2930,236),FVector2D(3220,330));DrawSecondaryButton(G,E,L+2,C,TEXT("Cancelar · Esc"),C.IsInside(AimMouse),38.f);}
         const bool Bullet=Duel.Choice==FHookLocalDuel::EChoice::PeekBullet;
-        const auto& Brushes=Bullet?BulletInspectBrushes:ActionInspectBrushes;
         for(int32 Cell=0;Cell<8;++Cell)
         {
             const int32 Index=ChoicePage*8+Cell;if(!Duel.ChoiceOptions.IsValidIndex(Index))break;
             const int32 Value=Duel.ChoiceOptions[Index];const FVector2D Q(640+(Cell%4)*390,500+(Cell/4)*570);
-            FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(360,535),FSlateLayoutTransform(Q)),&GridTile,ESlateDrawEffect::None,Value==ChoiceSelected?FLinearColor(.25f,.16f,.04f,1):FLinearColor(.012f,.018f,.026f,1));
-            if(ChoiceIsPoison())
-            {SignalIcon(G,E,L+3,Q+FVector2D(180,210),Value==0?3:4,Gold,65);}
-            else if(ChoiceIsPlayer())
-            {
-                if(Value>0&&!BotPortraitBrushes.IsEmpty())FSlateDrawElement::MakeBox(E,L+3,G.ToPaintGeometry(FVector2D(280,280),FSlateLayoutTransform(Q+FVector2D(40,60))),&BotPortraitBrushes[(Value-1)%BotPortraitBrushes.Num()],ESlateDrawEffect::NoGamma,FLinearColor::White);
-                else Text(TEXT("TÚ"),Q+FVector2D(115,170),58,Gold);
-                Text(FString::Printf(TEXT("%d heridas · %d cartas"),Duel.Wounds[Value],Duel.Hands[Value].Num()),Q+FVector2D(25,385),25,FLinearColor::White);
-            }
-            else
-            {
-                const int32 Id=ChoiceCardId(Value),Type=Bullet?FHookBulletDeckState::TypeOf(Id):Id/4;
-                if(Brushes.IsValidIndex(Type))FSlateDrawElement::MakeBox(E,L+3,G.ToPaintGeometry(FVector2D(260,371),FSlateLayoutTransform(Q+FVector2D(50,24))),&Brushes[Type],ESlateDrawEffect::NoGamma,FLinearColor::White);
-            }
-            Wrapped(ChoiceLabel(Value),Q+FVector2D(20,432),320,26,FLinearColor::White);
+            const FBox2D Tile(Q,Q+FVector2D(360,535));const bool Picked=Value==ChoiceSelected,Over=Tile.IsInside(AimMouse);
+            const FSlateBrush& TB=Picked||Over?MenuSecondaryHoverBrush:MenuSecondaryBrush;
+            FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(Tile.GetSize(),FSlateLayoutTransform(Q)),&TB,ESlateDrawEffect::None,Picked?Hex(TEXT("3A2210")):Fill(TB));
+            if(ChoiceIsPoison())SignalIcon(G,E,L+3,Q+FVector2D(180,210),Value==0?3:4,Gold,65);
+            else if(ChoiceIsPlayer())DrawPlayerFace(G,E,L+3,Value,Q+FVector2D(180,200),140.f);
+            else{const int32 Id=ChoiceCardId(Value),Type=Bullet?FHookBulletDeckState::TypeOf(Id):Id/4;if(Type>=0)DrawCardArt(G,E,L+3,Bullet,Type,Q+FVector2D(50,30),FVector2D(260,358));}
+            TextWrapped(G,E,L+3,ChoiceLabel(Value),Barlow(32,600),Q+FVector2D(20,412),320,38,Picked?UiCream():UiBody(),true);
+            if(ChoiceIsPlayer())TextCentered(G,E,L+3,FString::Printf(TEXT("%d heridas · %d cartas"),Duel.Wounds[Value],Duel.Hands[Value].Num()),Barlow(28,500),Q+FVector2D(180,500),UiMuted());
         }
+        // Columna de detalle, separada por un filo de latón.
+        FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(3,1180),FSlateLayoutTransform(FVector2D(2300,500))),FCoreStyle::Get().GetBrush("WhiteBrush"),ESlateDrawEffect::None,Hex(TEXT("6A4A26")));
         if(ChoiceSelected!=INDEX_NONE)
         {
-            Wrapped(ChoiceLabel(ChoiceSelected),FVector2D(2390,510),760,42,Gold);
+            float Y=TextWrapped(G,E,L+3,ChoiceLabel(ChoiceSelected),Pirata(72),FVector2D(2390,500),800,78,UiCream());
             if(ChoiceIsPoison())
-                Wrapped(ChoiceSelected==0?TEXT("No robas carta este turno y no recibes daño por veneno. Continúas el turno y conservas el estado de veneno."):FString::Printf(TEXT("Robas una carta y recibes una herida inevitable. Quedarías con %d de 4 heridas; al llegar a 4 quedas eliminado. Si sobrevives, continúas el turno."),Duel.Wounds[LocalPlayer]+1),FVector2D(2390,790),760,35,FLinearColor::White);
+                TextWrapped(G,E,L+3,ChoiceSelected==0?TEXT("No robas carta este turno y no recibes daño por veneno. Continúas el turno y conservas el estado de veneno."):FString::Printf(TEXT("Robas una carta y recibes una herida inevitable. Quedarías con %d de 4 heridas; al llegar a 4 quedas eliminado. Si sobrevives, continúas el turno."),Duel.Wounds[LocalPlayer]+1),Barlow(40,500),FVector2D(2390,FMath::Max(Y+40,760.f)),800,52,UiBody());
             else if(ChoiceIsPlayer())
             {
-                if(ChoiceSelected>0&&!BotPortraitBrushes.IsEmpty())FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(500,500),FSlateLayoutTransform(FVector2D(2510,730))),&BotPortraitBrushes[(ChoiceSelected-1)%BotPortraitBrushes.Num()],ESlateDrawEffect::NoGamma,FLinearColor::White);
-                Text(FString::Printf(TEXT("Heridas: %d de 4"),Duel.Wounds[ChoiceSelected]),FVector2D(2420,1310),35,FLinearColor::White);
-                Text(FString::Printf(TEXT("Cartas en mano: %d"),Duel.Hands[ChoiceSelected].Num()),FVector2D(2420,1390),35,FLinearColor::White);
-                Wrapped(Duel.States(ChoiceSelected),FVector2D(2420,1490),760,32,Gold);
+                DrawPlayerFace(G,E,L+2,ChoiceSelected,FVector2D(2760,980),230.f);
+                TextAt(G,E,L+3,FString::Printf(TEXT("Heridas: %d de 4"),Duel.Wounds[ChoiceSelected]),Barlow(42,600),FVector2D(2420,1310),UiBody());
+                TextAt(G,E,L+3,FString::Printf(TEXT("Cartas en mano: %d"),Duel.Hands[ChoiceSelected].Num()),Barlow(42,600),FVector2D(2420,1380),UiBody());
+                TextWrapped(G,E,L+3,Duel.States(ChoiceSelected),Barlow(38,600),FVector2D(2420,1470),760,48,Gold);
             }
             else
             {
                 const int32 Id=ChoiceCardId(ChoiceSelected),Type=Bullet?FHookBulletDeckState::TypeOf(Id):Id/4;
-                if(Brushes.IsValidIndex(Type))FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(350,500),FSlateLayoutTransform(FVector2D(2580,730))),&Brushes[Type],ESlateDrawEffect::NoGamma,FLinearColor::White);
-                Wrapped(Bullet?FString(FHookBulletCardInfo::ForType(Type).Effect):FString(FHookActionCardInfo::ForId(Id).Effect),FVector2D(2390,1290),760,29,FLinearColor(.88f,.9f,.94f,1));
+                if(Type>=0)DrawCardArt(G,E,L+2,Bullet,Type,FVector2D(2580,740),FVector2D(350,481));
+                TextWrapped(G,E,L+3,Bullet?FString(FHookBulletCardInfo::ForType(Type).Effect):FString(FHookActionCardInfo::ForId(Id).Effect),Barlow(38,500),FVector2D(2390,1290),800,50,UiBody());
             }
         }
-        else Wrapped(TEXT("Elige una opción para ver su información."),FVector2D(2420,790),650,36,FLinearColor(.6f,.63f,.68f,1));
+        else TextWrapped(G,E,L+3,TEXT("Elige una opción para ver su información."),Barlow(40,500),FVector2D(2390,790),800,52,UiMuted());
         const bool Enabled=!Busy()&&(ChoiceSelected!=INDEX_NONE||Duel.Choice==FHookLocalDuel::EChoice::ViewHand);
-        FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(680,130),FSlateLayoutTransform(FVector2D(2420,1740))),&PanelFill,ESlateDrawEffect::None,Enabled?Gold:FLinearColor(.12f,.12f,.13f,1));
-        Text(Duel.Choice==FHookLocalDuel::EChoice::ViewHand?TEXT("Terminar de revisar"):TEXT("Confirmar selección"),FVector2D(2510,1780),35,Enabled?FLinearColor::Black:FLinearColor(.5f,.5f,.5f,1));
-        if(Duel.ChoiceOptional)Text(TEXT("Continuar sin elegir más"),FVector2D(1590,1780),30,Gold);
-        if(ChoiceMaxPage()>0){Text(TEXT("Anterior"),FVector2D(740,1780),30,Gold);Text(TEXT("Siguiente"),FVector2D(1150,1780),30,Gold);}
-        Text(FString::Printf(TEXT("Página %d de %d"),ChoicePage+1,ChoiceMaxPage()+1),FVector2D(640,1910),26,FLinearColor(.6f,.63f,.68f,1));
+        const FBox2D Confirm(FVector2D(2420,1740),FVector2D(3100,1870));
+        DrawPowderButton(G,E,L+2,Confirm,Duel.Choice==FHookLocalDuel::EChoice::ViewHand?TEXT("Terminar de revisar"):TEXT("Confirmar"),Enabled&&Confirm.IsInside(AimMouse),Enabled?1.f:.4f,64.f);
+        if(Duel.ChoiceOptional){const FBox2D R(FVector2D(1570,1740),FVector2D(2260,1870));DrawSecondaryButton(G,E,L+2,R,TEXT("Continuar sin elegir más"),R.IsInside(AimMouse),40.f);}
+        if(ChoiceMaxPage()>0)
+        {
+            const FBox2D Prev(FVector2D(700,1740),FVector2D(1050,1870)),Next(FVector2D(1120,1740),FVector2D(1470,1870));
+            DrawSecondaryButton(G,E,L+2,Prev,TEXT("Anterior"),Prev.IsInside(AimMouse),40.f,ChoicePage>0);
+            DrawSecondaryButton(G,E,L+2,Next,TEXT("Siguiente"),Next.IsInside(AimMouse),40.f,ChoicePage<ChoiceMaxPage());
+        }
+        TextAt(G,E,L+3,FString::Printf(TEXT("Página %d de %d"),ChoicePage+1,ChoiceMaxPage()+1),Barlow(30,500),FVector2D(640,1900),UiMuted());
     }

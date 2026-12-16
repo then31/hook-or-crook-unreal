@@ -85,10 +85,31 @@
     void DrawFlowHelp(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
         if(!bShowHelp)return;
-        FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(),FCoreStyle::Get().GetBrush("WhiteBrush"),ESlateDrawEffect::None,FLinearColor(0,0,0,.85f));
-        FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(2200,1350),FSlateLayoutTransform(FVector2D(820,400))),&PanelBox,ESlateDrawEffect::None,FLinearColor(.004f,.006f,.012f,1));
-        const TCHAR* Lines[]={TEXT("TU TURNO, A TU RITMO"),TEXT("Pasa el cursor sobre una carta para leerla; haz clic para seleccionarla."),TEXT("Enter: jugar la carta seleccionada o confirmar un objetivo."),TEXT("Espacio: continuar cuando no hay una selección pendiente."),TEXT("1–5: seleccionar rival. Esc / clic derecho: cancelar cuando sea posible."),TEXT("Acciones pendientes: clic para inspeccionar; rueda para recorrer la lista."),TEXT("F: alternar avance asistido / control manual."),TEXT("Asistido solo avanza si no tienes cartas legales para responder."),TEXT("Objetivos, descartes, veneno y revelación de balas requieren tu decisión."),TEXT("Esc / P: pausa. En descartes: clic o Espacio para marcar; Enter confirma."),TEXT("Cerrar: F1, Esc o clic")};
-        for(int32 I=0;I<11;++I)SignalText(G,E,L+2,Lines[I],FVector2D(1920,530+I*108),I==0?43:30,I==0||I==10?SignalGold():FLinearColor(.85f,.87f,.9f,1));
+        // Estilo de las pantallas principales (16/12/2026): mismo panel y título que la pausa; tecla en dorado y qué hace.
+        DrawModalFrame(G,E,L,FBox2D(FVector2D(760,280),FVector2D(3080,1900)),.85f);
+        GlowText(G,E,L+2,TEXT("Ayuda y controles"),Pirata(120),1920,300,UiCream(),Hex(TEXT("4A0D08")),10,Hex(TEXT("FF6A2A")),16,1.f);
+        TextCentered(G,E,L+2,TEXT("Tu turno, a tu ritmo"),Barlow(42,500),FVector2D(1920,520),Hex(TEXT("D9C3A0")));
+        struct FRow{const TCHAR* Key;const TCHAR* What;};
+        const FRow Rows[]={
+            {TEXT("Cursor"),TEXT("Pasa sobre una carta para leerla; clic para seleccionarla.")},
+            {TEXT("Enter"),TEXT("Jugar la carta seleccionada o confirmar un objetivo.")},
+            {TEXT("Espacio"),TEXT("Continuar cuando no hay una selección pendiente.")},
+            {TEXT("1–5"),TEXT("Seleccionar rival.")},
+            {TEXT("Esc · clic derecho"),TEXT("Cancelar cuando sea posible.")},
+            {TEXT("Acciones pendientes"),TEXT("Clic para inspeccionar; rueda para recorrer la lista.")},
+            {TEXT("F"),TEXT("Alternar avance asistido y control manual. Asistido solo avanza si no tienes cartas legales para responder.")},
+            {TEXT("L"),TEXT("Mostrar u ocultar el historial (también con su pestaña a la izquierda).")},
+            {TEXT("Esc · P"),TEXT("Pausa.")},
+            {TEXT("Descartes"),TEXT("Clic o Espacio para marcar; Enter confirma.")}};
+        const FSlateFontInfo KeyF=Barlow(36,700),WhatF=Barlow(36,500);
+        float Y=620;
+        for(const FRow& R:Rows)
+        {
+            const FVector2D KS=Measure(R.Key,KeyF);TextAt(G,E,L+2,R.Key,KeyF,FVector2D(1500-KS.X,Y),UiGold());
+            Y=TextWrapped(G,E,L+2,R.What,WhatF,FVector2D(1560,Y),1400,46,UiBody())+50;
+        }
+        TextCentered(G,E,L+2,TEXT("Objetivos, descartes, veneno y revelación de balas requieren tu decisión."),Barlow(34,500),FVector2D(1920,1760),Hex(TEXT("D9C3A0")));
+        TextCentered(G,E,L+2,TEXT("Cerrar: F1, Esc o clic"),SpacedBarlow(30,700),FVector2D(1920,1840),UiMuted());
     }
     int32 InspectedStackIndex() const
     {
