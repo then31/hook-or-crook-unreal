@@ -5,11 +5,11 @@
     static const FHocCast& CastInfo(int32 Index)
     {
         static const FHocCast Cast[]={
-            {TEXT("gatlia"),TEXT("Gatlia"),1290.f,.5982f,.8044f,true},
+            {TEXT("gatlia"),TEXT("Carina"),1290.f,.5982f,.8044f,true},
             {TEXT("lecler"),TEXT("Lecler"),1344.f,.5852f,.8052f,false},
-            {TEXT("outlaw"),TEXT("Jesse Hook"),1310.f,.6542f,.8052f,false},
-            {TEXT("tmat8"),TEXT("TMat8"),1250.f,.7739f,.7897f,false},
-            {TEXT("veyra"),TEXT("Veyra Calder"),1390.f,.6797f,.8039f,true}};
+            {TEXT("outlaw"),TEXT("Zhakid"),1310.f,.6542f,.8052f,false},
+            {TEXT("tmat8"),TEXT("FILO"),1250.f,.7739f,.7897f,false},
+            {TEXT("veyra"),TEXT("Feliciti"),1390.f,.6797f,.8039f,true}};
         return Cast[FMath::Clamp(Index,0,4)];
     }
     // Tu pistolero (se elige en "Elige tu pistolero", etapa 6). En el juego siempre hay sorteo: el menú lo hace al sentarse

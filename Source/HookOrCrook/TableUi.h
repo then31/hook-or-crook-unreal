@@ -445,7 +445,7 @@ public:
         {
             Duel.Phase=EHookDuelPhase::Attack;Duel.Target=Duel.Primary=2;Duel.Targets={2};
             Duel.Wounds[0]=1;Duel.Wounds[1]=1;Duel.Wounds[2]=2;Duel.Poison[3]=true;SyncDuel();DiscardRemaining=0;
-            return RivalCount()==3&&IsMarkedTarget(2)&&RivalAt(SeatCenter(2))==2&&Who(3)==TEXT("Veyra Calder");
+            return RivalCount()==3&&IsMarkedTarget(2)&&RivalAt(SeatCenter(2))==2&&Who(3)==TEXT("Feliciti");
         }
         // Rediseño v1, etapa 3: centro de la mesa con descartes de balas y de acciones.
         if(Scenario==TEXT("center"))
@@ -509,7 +509,7 @@ public:
             if(Scenario==TEXT("screen_draw")){Duel.Wounds[3]=4;TickFalls();Duel.Winner=INDEX_NONE;}else Duel.Winner=3;
             Duel.Phase=EHookDuelPhase::Finished;Duel.Message=TEXT("Fin de la partida.");SyncDuel();DiscardRemaining=0;
             return Falls.Num()==(Scenario==TEXT("screen_draw")?4:3)&&Falls[0].Player==2&&Falls[0].Cause==TEXT("Bite the Dust! de Lecler")
-                &&Falls[1].Cause==TEXT("@#$%!")&&Falls[2].Cause==TEXT("Purrfect Payback de Veyra Calder")&&VictoryShown()&&VictoryHit(VictoryButtonRect(2).GetCenter())==2;
+                &&Falls[1].Cause==TEXT("@#$%!")&&Falls[2].Cause==TEXT("Purrfect Payback de Feliciti")&&VictoryShown()&&VictoryHit(VictoryButtonRect(2).GetCenter())==2;
         }
         // Verificación de las etapas 3 a 5 (11/12/2026).
         if(Scenario==TEXT("verify_drum"))

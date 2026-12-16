@@ -185,7 +185,7 @@ Se guarda entre partidas.
 - `spectator_multi`: Bullseyes con dos objetivos.
 - `spectator_setting`: con "Solo cuando me afecta" el duelo no aparece.
 
-**Nombre del protagonista:** el pistolero de Outlawed es "Jesse Hook" (15/12/2026).
+**Nombre del protagonista:** el pistolero de Outlawed es "Zhakid" (16/12/2026; antes "Jesse Hook").
 
 ## Cartas de bala (15/12/2026)
 
@@ -217,3 +217,5 @@ Mismo lenguaje que las cartas de acción: el arte llena la carta, con un borde d
 - Multijugador online.
 - Arte nuevo de reversos de carta (el reverso amarillo actual sigue mientras tanto).
 - Música y sonido nuevos.
+
+**Nombres de los personajes (16/12/2026, elegidos por el usuario):** Gatlia → **Carina** (la gata), Veyra Calder → **Feliciti** (vaquera), TMat8 → **FILO** (robot), Jesse Hook → **Zhakid** (vaquero rubio). Lecler se queda. Solo cambia el nombre que se muestra (`CastInfo` en `RivalsUi.inl`); las claves internas (`gatlia`, `veyra`, `tmat8`, `outlaw`) siguen igual porque apuntan a las imágenes de las figuras. Las menciones antiguas en este documento y en TABLE_UI.md quedan como registro histórico.
