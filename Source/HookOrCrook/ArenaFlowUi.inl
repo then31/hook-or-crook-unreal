@@ -3,18 +3,41 @@
     float AutoAdvanceWait=0,HoverReadTime=0;
     int32 PreviousHover=INDEX_NONE,StackInspectSerial=INDEX_NONE,StackOffset=0;
     // Rediseño v1 (verificación): la pila ocupa la franja derecha bajo las placas (RightBandRect), sin tapar a ningún rival.
+    // Panel compacto (pedido del usuario, 15/12/2026): mide lo que muestra, miniaturas pequeñas a la izquierda
+    // y el texto de la acción inspeccionada a la derecha. Arriba queda pegado bajo las placas, como antes.
+    static constexpr float StackCellH=112.f,StackCellW=StackCellH*350.f/495.f,StackHeaderH=62.f;
+    float StackTextX() const {return RightBandRect().Min.X+24+2*StackCellW+12+28;}
+    float StackTextW() const {return RightBandRect().Max.X-24-StackTextX();}
+    TArray<FString> StackEffectLines(int32 Index) const
+    {
+        if(!Duel.Stack.IsValidIndex(Index))return {};
+        TArray<FString> Lines=WrapWords(FHookActionCardInfo::ForId(Duel.Stack[Index].Card).Effect,Barlow(28,500),StackTextW());if(Lines.Num()>4)Lines.SetNum(4);
+        return Lines;
+    }
+    TArray<FString> StackFootLines() const
+    {TArray<FString> Foot=WrapWords(PanelInstruction(),Barlow(30,600),RightBandRect().GetSize().X-48);if(Foot.Num()>2)Foot.SetNum(2);return Foot;}
+    FBox2D StackPanelRect() const
+    {
+        const FBox2D B=RightBandRect();
+        const int32 Shown=FMath::Min(Duel.Stack.Num()-StackOffset,4),Rows=Shown>2?2:1;
+        const float GridH=Rows*StackCellH+(Rows-1)*12;
+        const int32 Index=InspectedStackIndex();
+        const bool Cancels=Duel.Stack.IsValidIndex(Index)&&Duel.Stack[Index].Card/4==4;
+        const float TextH=30+48+(Cancels?34:0)+40+StackEffectLines(Index).Num()*33;
+        const float H=StackHeaderH+FMath::Max(GridH,TextH)+16+StackFootLines().Num()*38+18;
+        return FBox2D(B.Min,FVector2D(B.Max.X,FMath::Min(B.Max.Y,B.Min.Y+H)));
+    }
     FBox2D StackCellRect(int32 Cell) const
     {
-        // Cuadrícula de 2 x 2 a la izquierda de la franja; el texto de la acción inspeccionada va a la derecha.
-        const FBox2D B=RightBandRect();const float H=FMath::Clamp((B.GetSize().Y-70-14-72)*.5f,90.f,150.f),W=H*350.f/495.f;
-        const FVector2D Q(B.Min.X+28+(Cell%2)*(W+14),B.Min.Y+70+(Cell/2)*(H+14));
-        return FBox2D(Q,Q+FVector2D(W,H));
+        const FBox2D B=RightBandRect();
+        const FVector2D Q(B.Min.X+24+(Cell%2)*(StackCellW+12),B.Min.Y+StackHeaderH+(Cell/2)*(StackCellH+12));
+        return FBox2D(Q,Q+FVector2D(StackCellW,StackCellH));
     }
     bool StackShown() const {return bDuel&&!Duel.Stack.IsEmpty()&&!HandChoosing()&&!HasCardPanel()&&!TableAiming()&&!HasActionChoice()&&PreviewCardId()==INDEX_NONE;}
     // Con la franja derecha ocupada (detalle o pila), el panel de acción no dibuja fase ni instrucción: irían debajo.
     bool RightBandBusy() const {return PreviewCardId()!=INDEX_NONE||StackShown();}
-    bool OverStack(FVector2D P) const {return bDuel&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&InspectSlot==INDEX_NONE&&!HasCardPanel()&&!TableAiming()&&!HasActionChoice()&&!Duel.Stack.IsEmpty()&&RightBandRect().IsInside(P);}
-    bool ReadingTable() const {return ImpactHolding()||bShowHelp||bPauseMenu||bFeedExpanded||InspectSlot!=INDEX_NONE||HasCardPanel()||Hovered!=INDEX_NONE||OverStack(AimMouse);}
+    bool OverStack(FVector2D P) const {return bDuel&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&InspectSlot==INDEX_NONE&&!HasCardPanel()&&!TableAiming()&&!HasActionChoice()&&!Duel.Stack.IsEmpty()&&StackPanelRect().IsInside(P);}
+    bool ReadingTable() const {return ImpactHolding()||bShowHelp||bPauseMenu||OverFeed(AimMouse)||InspectSlot!=INDEX_NONE||HasCardPanel()||Hovered!=INDEX_NONE||OverStack(AimMouse);}
     void ToggleManual(){bManualControl=!bManualControl;AutoAdvanceWait=0;}
     bool FlowClick(FVector2D P)
     {
@@ -75,53 +98,54 @@
     {
         if(Duel.Stack.IsEmpty()||HandChoosing()||HasActionChoice()||PreviewCardId()!=INDEX_NONE)return;
         const auto Gold=SignalGold();const int32 Index=InspectedStackIndex();const auto& A=Duel.Stack[Index];
-        const FBox2D B=RightBandRect();const float TX=StackCellRect(1).Max.X+30,TextW=B.Max.X-28-TX;
+        const FBox2D B=StackPanelRect();const float TX=StackTextX();
         FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(B.GetSize(),FSlateLayoutTransform(B.Min)),&DetailBrush,ESlateDrawEffect::None,Fill(DetailBrush));
-        TextAt(G,E,L+1,FString::Printf(TEXT("ACCIONES PENDIENTES · %d"),Duel.Stack.Num()),SpacedBarlow(30,700),B.Min+FVector2D(28,20),Hex(TEXT("E8B84A")));
+        TextAt(G,E,L+1,FString::Printf(TEXT("ACCIONES PENDIENTES · %d"),Duel.Stack.Num()),SpacedBarlow(28,700),B.Min+FVector2D(24,18),Hex(TEXT("E8B84A")));
+        if(Duel.Stack.Num()>1)
         {
-            const FString Hint=TEXT("Clic: inspeccionar · rueda: ver más");const FSlateFontInfo HF=Barlow(26,500);
-            TextAt(G,E,L+1,Hint,HF,FVector2D(B.Max.X-28-Measure(Hint,HF).X,B.Min.Y+24),Hex(TEXT("A8916E")));
+            const FString Hint=Duel.Stack.Num()>4?TEXT("Clic: ver · rueda: más"):TEXT("Clic: ver");const FSlateFontInfo HF=Barlow(25,500);
+            TextAt(G,E,L+1,Hint,HF,FVector2D(B.Max.X-24-Measure(Hint,HF).X,B.Min.Y+21),Hex(TEXT("A8916E")));
         }
         for(int32 Cell=0;Cell<4;++Cell)
         {
             const int32 I=Duel.Stack.Num()-1-StackOffset-Cell;if(!Duel.Stack.IsValidIndex(I))continue;
             const FBox2D R=StackCellRect(Cell);const auto& Entry=Duel.Stack[I];
-            FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(R.GetSize()+FVector2D(10,10),FSlateLayoutTransform(R.Min-FVector2D(5,5))),&PanelFill,ESlateDrawEffect::None,I==Index?Gold:Hex(TEXT("2A160E")));
+            FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(R.GetSize()+FVector2D(8,8),FSlateLayoutTransform(R.Min-FVector2D(4,4))),&PanelFill,ESlateDrawEffect::None,I==Index?Gold:Hex(TEXT("2A160E")));
             DrawCardArt(G,E,L+2,false,Entry.Card/4,R.Min,R.GetSize());
             // Orden de resolución en una insignia sobre la esquina de la miniatura.
-            const FString Order=FString::FromInt(Duel.Stack.Num()-I);const FSlateFontInfo OF=Barlow(26,700);
-            FSlateDrawElement::MakeBox(E,L+3,G.ToPaintGeometry(FVector2D(38,38),FSlateLayoutTransform(R.Min-FVector2D(9,9))),&CircleBrush,ESlateDrawEffect::None,I==Index?Hex(TEXT("E8B84A")):Hex(TEXT("1B0D09")));
+            const FString Order=FString::FromInt(Duel.Stack.Num()-I);const FSlateFontInfo OF=Barlow(24,700);
+            FSlateDrawElement::MakeBox(E,L+3,G.ToPaintGeometry(FVector2D(34,34),FSlateLayoutTransform(R.Min-FVector2D(8,8))),&CircleBrush,ESlateDrawEffect::None,I==Index?Hex(TEXT("E8B84A")):Hex(TEXT("1B0D09")));
             const FVector2D OS=Measure(Order,OF);
-            TextAt(G,E,L+4,Order,OF,R.Min+FVector2D(10,10)-OS*.5f,I==Index?Hex(TEXT("1B0D09")):Hex(TEXT("E8C98A")));
+            TextAt(G,E,L+4,Order,OF,R.Min+FVector2D(9,9)-OS*.5f,I==Index?Hex(TEXT("1B0D09")):Hex(TEXT("E8C98A")));
         }
-        // Pie: la instrucción del panel de acción (que aquí no se dibuja), a todo el ancho de la franja.
-        const FSlateFontInfo FootFont=Barlow(32,600);TArray<FString> Foot=WrapWords(PanelInstruction(),FootFont,B.GetSize().X-56);if(Foot.Num()>2)Foot.SetNum(2);
-        const float FootTop=B.Max.Y-22-Foot.Num()*40;
-        {float FY=FootTop;for(const FString& Row:Foot){TextAt(G,E,L+1,Row,FootFont,FVector2D(B.Min.X+28,FY),Hex(TEXT("F3E6CF")));FY+=40;}}
-        float Y=B.Min.Y+70;
-        auto Line=[&](const FString& V,const FSlateFontInfo& F,FLinearColor C,float Gap){if(Y+Gap<=FootTop-10)TextAt(G,E,L+1,V,F,FVector2D(TX,Y),C);Y+=Gap;};
-        Line(Index==Duel.Stack.Num()-1?TEXT("Se resuelve primero"):TEXT("Espera a las acciones más recientes"),SpacedBarlow(26,700),Hex(TEXT("E8B84A")),36);
-        Line(FHookActionCardInfo::ForId(A.Card).Name,Pirata(46),Hex(TEXT("FFF4DE")),52);
-        Line(FString::Printf(TEXT("Jugada por %s"),*Who(A.Actor)),Barlow(30,600),Hex(TEXT("E8B84A")),38);
-        FString To;
+        // Pie: la instrucción del panel de acción (que aquí no se dibuja), a todo el ancho.
+        const TArray<FString> Foot=StackFootLines();const float FootTop=B.Max.Y-18-Foot.Num()*38;
+        {float FY=FootTop;for(const FString& Row:Foot){TextAt(G,E,L+1,Row,Barlow(30,600),FVector2D(B.Min.X+24,FY),Hex(TEXT("F3E6CF")));FY+=38;}}
+        float Y=B.Min.Y+StackHeaderH-4;
+        auto Line=[&](const FString& V,const FSlateFontInfo& F,FLinearColor C,float Gap){if(Y+Gap<=FootTop-6)TextAt(G,E,L+1,V,F,FVector2D(TX,Y),C);Y+=Gap;};
+        Line(Index==Duel.Stack.Num()-1?TEXT("Se resuelve primero"):TEXT("Espera a las más recientes"),SpacedBarlow(24,700),Hex(TEXT("E8B84A")),30);
+        Line(FHookActionCardInfo::ForId(A.Card).Name,Pirata(44),Hex(TEXT("FFF4DE")),48);
         if(A.Card/4==4)
         {
-            for(const auto& Other:Duel.Stack)if(A.Targets.Contains(Other.Serial))To=FString(TEXT("Cancela: "))+FHookActionCardInfo::ForId(Other.Card).Name;
+            FString To;for(const auto& Other:Duel.Stack)if(A.Targets.Contains(Other.Serial))To=FString(TEXT("Cancela: "))+FHookActionCardInfo::ForId(Other.Card).Name;
+            if(!To.IsEmpty())Line(To,Barlow(28,600),Hex(TEXT("D9C3A0")),34);
         }
-        else for(int32 Target:A.Targets)if(Duel.Valid(Target))To+=(To.IsEmpty()?TEXT("Objetivos: "):TEXT(", "))+Who(Target);
-        if(To.IsEmpty())To=TEXT("Sin objetivo individual seleccionado");
-        // Si va dirigida a jugadores, sus caras junto al texto (pedido del usuario).
-        TArray<int32> Faces;if(A.Card/4!=4)for(int32 Target:A.Targets)if(Duel.Valid(Target))Faces.Add(Target);
-        if(!Faces.IsEmpty()&&Y+48<=FootTop-10)
+        // Quién la jugó y, si va dirigida a jugadores, sus caras en la misma línea (pedido del usuario).
         {
-            const FString Label=TEXT("Objetivo:");TextAt(G,E,L+1,Label,Barlow(28,500),FVector2D(TX,Y+8),Hex(TEXT("D9C3A0")));
-            const float FX=TX+Measure(Label,Barlow(28,500)).X+52;
-            for(int32 K=0;K<Faces.Num()&&K<4;++K)DrawPlayerFace(G,E,L+2,Faces[K],FVector2D(FX+K*68,Y+26),26.f);
-            Y+=58;
+            const FString By=FString::Printf(TEXT("Jugada por %s"),*Who(A.Actor));const FSlateFontInfo BF=Barlow(29,600);
+            TArray<int32> Faces;if(A.Card/4!=4)for(int32 Target:A.Targets)if(Duel.Valid(Target))Faces.Add(Target);
+            if(Y+40<=FootTop-6)
+            {
+                TextAt(G,E,L+1,By,BF,FVector2D(TX,Y),Hex(TEXT("E8B84A")));
+                if(!Faces.IsEmpty())
+                {
+                    const float AX=TX+Measure(By,BF).X+14;TextAt(G,E,L+1,TEXT("»"),BF,FVector2D(AX,Y),Hex(TEXT("D9C3A0")));
+                    for(int32 K=0;K<Faces.Num()&&K<4;++K)DrawPlayerFace(G,E,L+2,Faces[K],FVector2D(AX+52+K*60,Y+19),22.f);
+                }
+            }
+            Y+=40;
         }
-        Line(To,Barlow(28,500),Hex(TEXT("D9C3A0")),36);
-        Y+=4;
-        for(const FString& Row:WrapWords(FHookActionCardInfo::ForId(A.Card).Effect,Barlow(28,500),TextW))Line(Row,Barlow(28,500),Hex(TEXT("E8D6B8")),34);
+        for(const FString& Row:StackEffectLines(Index))Line(Row,Barlow(28,500),Hex(TEXT("E8D6B8")),33);
         if(OverStack(AimMouse)&&A.Card/4!=4)
             for(int32 Target:A.Targets)if(Duel.Valid(Target))DrawAimCurve(G,E,L+2,FVector2D(B.Min.X,B.GetCenter().Y),AimAnchor(Target)+(Target==0?FVector2D(140,-20):FVector2D(0,150)),Gold);
     }

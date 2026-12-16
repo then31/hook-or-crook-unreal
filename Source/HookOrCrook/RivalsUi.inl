@@ -85,7 +85,9 @@
     {
         FRivalSeat S;const int32 N=FMath::Max(1,RivalCount()),I=FMath::Clamp(P-1,0,N-1);
         // Con 5 rivales el arco se abre (x 300 a 3540) y las figuras se achican hacia los extremos para no taparse.
-        const float Left=N>=5?300.f:480.f,Span=N>=5?3240.f:2880.f;
+        // Con el historial abierto a la izquierda, el arco de 5 empieza más a la derecha (mismo borde derecho) para no taparlo.
+        const bool FeedRoom=N>=5&&bDuel&&bFeedExpanded;
+        const float Left=N>=5?(FeedRoom?500.f:300.f):480.f,Span=N>=5?3540.f-Left:2880.f;
         S.CX=N==1?1920.f:Left+Span*(I+.5f)/N;
         S.Scale=N>=5?(I==0||I==N-1?.8f:I==N/2?.9f:.86f):1.f;
         S.Cast=RivalCast(P);S.Height=CastInfo(S.Cast).Height*S.Scale;

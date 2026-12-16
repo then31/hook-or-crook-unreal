@@ -1,6 +1,6 @@
     int32 FeedOffset=0,FeedSeen=0,BulletSeenRevision=0;
     // Rediseño v1: el historial se abre con su botón; abierto, ocupa un panel bajo los botones de arriba.
-    bool OverFeed(FVector2D P) const {return bDuel&&bFeedExpanded&&FeedRect().IsInside(P);}
+    bool OverFeed(FVector2D P) const {return FeedShown()&&FeedRect().IsInside(P);}
     bool bDuel=false,bDuelPendingShot=false,bDuelRecycling=false;
     FHookLocalDuel Duel;
     static constexpr int32 LocalPlayer=0;
@@ -52,7 +52,7 @@
         UE_LOG(LogTemp,Display,TEXT("HOC_MATCH seed=%d players=%d difficulty=%d rules=v0.5-simulation-port-20261005"),Seed,BotCount+1,BotDifficulty);
         Duel=FHookLocalDuel(Seed,BotCount+1,BotDifficulty);Duel.Bullets=&Controller->GetBulletRulesState();BulletSeenRevision=0;MenuScreen=0;bDuel=true;ResetFalls();bVictoryLog=false;bDuelPendingShot=false;bDuelRecycling=false;DuelSeenRecycle=0;InspectSlot=INDEX_NONE;
         for(int32 P=0;P<6;++P){PreviousWounds[P]=WoundDelta[P]=0;WoundChanged[P]=-100;}PreviousTarget=INDEX_NONE;AimChanged=-100;LastVisualTurn=INDEX_NONE;DieFxTime=-100;SeenActionSerial=0;FlightCard=INDEX_NONE;ActionFlightTime=-100;for(int32 P=0;P<6;++P){PreviousStateBits[P]=0;StateFxTime[P]=-100;}
-        FeedOffset=FeedSeen=0;bFeedExpanded=false;StackOffset=0;StackInspectSerial=INDEX_NONE;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();
+        FeedOffset=FeedSeen=0;bFeedExpanded=!bLogHidden;StackOffset=0;StackInspectSerial=INDEX_NONE;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();
     }
     void ExitDuel()
     {
@@ -79,7 +79,7 @@
         if(Duel.Phase==EHookDuelPhase::Revealing&&!bDuelPendingShot&&!Controller->IsBulletRestocking()&&!Controller->IsBulletRevealing())
         {Duel.BulletReady(Controller->CurrentBulletType());SyncDuel();}
         // Advance only the bot who owns the current decision.
-        if(!Busy()&&!IsLocalDecision()&&Duel.Phase!=EHookDuelPhase::Finished&&InspectSlot==INDEX_NONE&&!bFeedExpanded&&!OverStack(AimMouse)&&!ImpactHolding())
+        if(!Busy()&&!IsLocalDecision()&&Duel.Phase!=EHookDuelPhase::Finished&&InspectSlot==INDEX_NONE&&!OverFeed(AimMouse)&&!OverStack(AimMouse)&&!ImpactHolding())
         {
             RivalDelay-=Delta;
             if(RivalDelay<=0)
@@ -149,7 +149,7 @@
             DrawMatchFeed(G,E,L+12);
         }
         if(bDuel)DrawCompactDecision(G,E,L+1);
-        if(bDuel){DrawEventStrip(G,E,L+1);DrawLogTabs(G,E,L+1);DrawLastPlayedTarget(G,E,L+1);}
+        if(bDuel)DrawLastPlayedTarget(G,E,L+1);
         if(HandChoosing())return;
         if(HasCardPanel()||(HasActionChoice()&&!ChoiceIsPlayer()))return;
         // Rediseño v1, etapa 4: panel de acción con fase, instrucción, botón principal y secundario.

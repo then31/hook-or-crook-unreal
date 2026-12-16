@@ -213,7 +213,7 @@ public:
         if(SpectatorShown()){SpectatorClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(ImpactShown()){ImpactClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(VictoryShown()){VictoryClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
-        if(bDuel&&InspectSlot==INDEX_NONE&&OverHistoryButton(Point)&&E.GetEffectingButton()==EKeys::LeftMouseButton){bFeedExpanded=!bFeedExpanded;FeedOffset=0;return FReply::Handled().SetUserFocus(SharedThis(this));}
+        if(bDuel&&InspectSlot==INDEX_NONE&&OverHistoryButton(Point)&&E.GetEffectingButton()==EKeys::LeftMouseButton){if(bVictoryLog){bFeedExpanded=false;FeedOffset=0;}else ToggleLog();return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(E.GetEffectingButton()==EKeys::LeftMouseButton&&LogClick(Point))return FReply::Handled().SetUserFocus(SharedThis(this));
         if(InspectSlot==INDEX_NONE&&OverFeed(Point)&&E.GetEffectingButton()==EKeys::LeftMouseButton)return FReply::Handled().SetUserFocus(SharedThis(this));
         if(HandChoosing()){HandChoiceClick(Point,E.GetScreenSpacePosition(),E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
@@ -280,7 +280,7 @@ public:
         if(K==EKeys::P){SetPause(true);return FReply::Handled();}
         // Etapa 7: en el duelo de espectador cualquier tecla equivale a "Saltar" (Esc sigue abriendo la pausa; F, el avance asistido).
         if(SpectatorShown()){if(K==EKeys::Escape)SetPause(true);else if(K==EKeys::F)ToggleManual();else SpectatorSkip();return FReply::Handled();}
-        if(K==EKeys::Escape&&bFeedExpanded){bFeedExpanded=false;FeedOffset=0;return FReply::Handled();}
+        if(K==EKeys::Escape&&bVictoryLog&&bFeedExpanded){bFeedExpanded=false;FeedOffset=0;return FReply::Handled();}
         if(K==EKeys::L&&bDuel&&LogColumnAllowed()){ToggleLog();return FReply::Handled();}
         if(K==EKeys::F){ToggleManual();return FReply::Handled();}
         if(HandChoosing())
@@ -366,14 +366,14 @@ public:
         }
         if(Scenario==TEXT("help")){bShowHelp=true;return true;}
         // Log siempre visible y cara del objetivo junto a la carta jugada: una carta dirigida a ti y otra a un rival.
-        // Registro a la izquierda (15/12/2026): pestaña, "Ver todo", Cerrar y L; sin tapar placas (1, 3 y 5 rivales) ni tu retrato.
+        // Historial siempre visible a la izquierda (15/12/2026): un solo botón (arriba a la derecha) y L; sin tapar placas (1, 3 y 5 rivales) ni tu retrato.
         if(Scenario==TEXT("log_left")||Scenario==TEXT("log_hidden"))
         {
             bLogPrefsLocked=true;
             auto Clear=[&](int32 Bots)->bool
             {
                 BotCount=Bots;StartDuel();Duel.Continue(0);Duel.ChooseTarget(0,1);SyncDuel();DiscardRemaining=0;
-                const FBox2D Areas[]={EventStripRect(),LogTabRect(),LogAllRect()};
+                const FBox2D Areas[]={FeedRect()};
                 for(const FBox2D& A:Areas)
                 {
                     if(A.Max.Y>=PortraitCenter().Y-PortraitRadius)return false;
@@ -382,14 +382,18 @@ public:
                 return true;
             };
             const bool Room=Clear(5)&&Clear(1)&&Clear(3);
-            SetLogHidden(false,false);
-            const bool Shown=EventStripShown()&&LogTabsShown();
-            LogClick(LogTabRect().GetCenter());const bool Hidden=bLogHidden&&!EventStripShown()&&LogTabsShown();
-            LogClick(LogTabRect().GetCenter());const bool Back=!bLogHidden&&EventStripShown();
-            LogClick(LogAllRect().GetCenter());const bool Full=bFeedExpanded&&!EventStripShown()&&!LogTabsShown();
-            LogClick(FeedCloseRect().GetCenter());const bool Closed=!bFeedExpanded&&EventStripShown();
-            ToggleLog();const bool KeyHide=bLogHidden;ToggleLog();const bool KeyShow=!bLogHidden;
-            OpenFullLog();ToggleLog();const bool KeyClose=!bFeedExpanded&&!bLogHidden;
+            SetLogHidden(false,false);StartDuel();Duel.Continue(0);Duel.ChooseTarget(0,1);SyncDuel();DiscardRemaining=0;
+            // Visible al empezar; el botón de arriba lo oculta y lo vuelve a mostrar; ya no hay "Cerrar" dentro del panel.
+            const bool Shown=FeedShown()&&!LogTabsShown()&&!EventStripShown();
+            const FVector2D HB=HistoryButtonRect().GetCenter();
+            OnMouseButtonDown(FGeometry::MakeRoot(FVector2D(3840,2160),FSlateLayoutTransform()),FPointerEvent(0,HB,HB,TSet<FKey>({EKeys::LeftMouseButton}),EKeys::LeftMouseButton,0,FModifierKeysState()));
+            const bool Hidden=!FeedShown()&&bLogHidden;
+            OnMouseButtonDown(FGeometry::MakeRoot(FVector2D(3840,2160),FSlateLayoutTransform()),FPointerEvent(0,HB,HB,TSet<FKey>({EKeys::LeftMouseButton}),EKeys::LeftMouseButton,0,FModifierKeysState()));
+            const bool Back=FeedShown()&&!bLogHidden;
+            const bool Full=!LogClick(FVector2D(FeedRect().Max.X-90,FeedRect().Min.Y+44))&&FeedShown();
+            const bool Closed=!OverFeed(FVector2D(FeedRect().Max.X+40,900));
+            ToggleLog();const bool KeyHide=bLogHidden&&!FeedShown();ToggleLog();const bool KeyShow=!bLogHidden&&FeedShown();
+            const bool KeyClose=FeedShown()&&!OverFeed(FVector2D(1920,1000));
             const bool Waiting=PanelInstruction().Len()>0&&PrimaryLabel()==TEXT("¡Disparar!");
             UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY log_left room=%d shown=%d hidden=%d back=%d full=%d closed=%d keys=%d%d%d turn=%d"),Room,Shown,Hidden,Back,Full,Closed,KeyHide,KeyShow,KeyClose,Waiting);
             bLogPrefsLocked=false;
@@ -405,8 +409,8 @@ public:
             Duel.Log(TEXT("ACCIÓN"),FString(TEXT("Tu personaje juega "))+FHookActionCardInfo::ForId(Second).Name+TEXT(" → Bot 1 · pendiente de respuesta."));
             Controller->ReconcileActionDiscard(Duel.Discard);SyncDuel();DiscardRemaining=0;
             const TArray<int32> To=LastPlayedTargets();
-            UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY log_target top=%s targets=%d first=%d strip=%d"),FHookActionCardInfo::ForId(Deal.Discard.IsEmpty()?0:Deal.Discard.Last()).Name,To.Num(),To.IsEmpty()?-1:To[0],EventStripShown());
-            return To.Num()==1&&To[0]==1&&EventStripShown()&&Duel.ConservesCards();
+            UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY log_target top=%s targets=%d first=%d strip=%d"),FHookActionCardInfo::ForId(Deal.Discard.IsEmpty()?0:Deal.Discard.Last()).Name,To.Num(),To.IsEmpty()?-1:To[0],FeedShown());
+            return To.Num()==1&&To[0]==1&&FeedShown()&&Duel.ConservesCards();
         }
         if(Scenario==TEXT("stack")||Scenario==TEXT("stack_targets"))
         {Duel.Play(0,Duel.Hands[0][0]);Duel.Phase=EHookDuelPhase::Response;Duel.Stack={{101,1,0,{2,3},0},{102,2,16,{101},0},{103,3,16,{102},0}};Duel.Priority=0;SyncDuel();DiscardRemaining=0;const bool Targets=Scenario==TEXT("stack_targets");AimMouse=StackCellRect(Targets?2:0).GetCenter();FlowClick(AimMouse);return StackInspectSerial==(Targets?101:103)&&InspectedStackIndex()==(Targets?0:2);}

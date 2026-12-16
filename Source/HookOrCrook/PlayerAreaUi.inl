@@ -36,7 +36,7 @@
     static bool OverHistoryButton(FVector2D P){return HistoryButtonRect().IsInside(P);}
     // Rediseño v1 (verificación): nada tapa a los rivales. El historial va en la columna izquierda,
     // entre la cabecera del turno y tu retrato; el detalle de carta y la pila, en la franja derecha bajo las placas.
-    static FBox2D FeedRect(){return FBox2D(FVector2D(40,300),FVector2D(760,1500));} // historial completo: columna del registro (15/12/2026)
+    static FBox2D FeedRect(){return FBox2D(FVector2D(40,330),FVector2D(560,1500));} // historial siempre visible a la izquierda, más estrecho (15/12/2026)
     static FVector2D FeedOrigin(){return FeedRect().Min;}
     static constexpr float BandLeft=2976.f,BandRight=3776.f,BandBottom=1888.f;
     float RightBandTop() const

@@ -68,29 +68,22 @@
     }
     void DrawCleanFeed(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
-        // Rediseño v1, etapa 4: el historial solo se abre desde su botón de arriba a la derecha.
-        if(!bFeedExpanded)return;
-        // Historial completo en la columna del registro (FeedRect): se abre con "Ver todo" o el botón de arriba a la derecha.
-        // Mientras se lee tapa al rival del extremo izquierdo; se cierra con "Cerrar", Esc o L.
-        const FBox2D R=FeedRect();const FVector2D Origin=R.Min,Size=R.GetSize();const float TextW=Size.X-56;
+        // Historial siempre visible a la izquierda (pedido del usuario, 15/12/2026): más estrecho y sin botón propio;
+        // se muestra u oculta solo con el botón de arriba a la derecha (o la tecla L) y la preferencia se guarda.
+        if(!FeedShown())return;
+        const FBox2D R=FeedRect();const FVector2D Origin=R.Min,Size=R.GetSize();const float TextW=Size.X-48;
         FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(Size,FSlateLayoutTransform(Origin)),&DetailBrush,ESlateDrawEffect::None,Fill(DetailBrush));
-        TextAt(G,E,L+1,TEXT("HISTORIAL"),SpacedBarlow(34,700),Origin+FVector2D(28,22),Hex(TEXT("E8B84A")));
-        {
-            const FBox2D C=FeedCloseRect();const bool Hover=C.ExpandBy(6).IsInside(AimMouse);const FSlateBrush& B=Hover?LogTabHoverBrush:LogTabBrush;
-            FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(C.GetSize(),FSlateLayoutTransform(C.Min)),&B,ESlateDrawEffect::None,Fill(B));
-            const FSlateFontInfo F=SpacedBarlow(28,700);const FVector2D S=Measure(TEXT("Cerrar"),F);
-            TextAt(G,E,L+2,TEXT("Cerrar"),F,C.GetCenter()-S*.5f,Hover?Hex(TEXT("FFF4DE")):Hex(TEXT("E8C98A")));
-        }
-        const FSlateFontInfo KindFont=SpacedBarlow(24,700),Body=Barlow(30,500),Foot=Barlow(26,500);
-        float Y=88;
+        TextAt(G,E,L+1,TEXT("HISTORIAL"),SpacedBarlow(30,700),Origin+FVector2D(24,20),Hex(TEXT("E8B84A")));
+        const FSlateFontInfo KindFont=SpacedBarlow(22,700),Body=Barlow(28,500),Foot=Barlow(24,500);
+        float Y=72;
         for(int32 I=Duel.Events.Num()-1-FeedOffset;I>=0;--I)
         {
             const auto& Event=Duel.Events[I];const FString Shown=EventLine(I);if(Shown.IsEmpty())continue;const TArray<FString> Lines=WrapWords(Shown,Body,TextW);
-            const float Height=34+Lines.Num()*38+22;if(Y+Height>Size.Y-64)break;
-            TextAt(G,E,L+1,FString::Printf(TEXT("T%d · %s"),Event.Turn,*Event.Kind),KindFont,Origin+FVector2D(28,Y),Event.Kind==TEXT("DAÑO")?Hex(TEXT("E0563F")):Hex(TEXT("A8916E")));Y+=34;
-            for(const auto& Row:Lines){TextAt(G,E,L+1,Row,Body,Origin+FVector2D(28,Y),Hex(TEXT("E8D6B8")));Y+=38;}Y+=22;
+            const float Height=30+Lines.Num()*34+16;if(Y+Height>Size.Y-52)break;
+            TextAt(G,E,L+1,FString::Printf(TEXT("T%d · %s"),Event.Turn,*Event.Kind),KindFont,Origin+FVector2D(24,Y),Event.Kind==TEXT("DAÑO")?Hex(TEXT("E0563F")):Hex(TEXT("A8916E")));Y+=30;
+            for(const auto& Row:Lines){TextAt(G,E,L+1,Row,Body,Origin+FVector2D(24,Y),Hex(TEXT("E8D6B8")));Y+=34;}Y+=16;
         }
-        TextAt(G,E,L+1,TEXT("Rueda: recorrer · Esc o L: cerrar"),Foot,Origin+FVector2D(28,Size.Y-50),Hex(TEXT("A8916E")));
+        TextAt(G,E,L+1,FeedOffset>0?TEXT("Rueda: recorrer · L: ocultar"):TEXT("Rueda: ver anteriores · L: ocultar"),Foot,Origin+FVector2D(24,Size.Y-42),Hex(TEXT("A8916E")));
     }
     // --- Log de eventos (pedido del usuario): sin fondo; desde el 15/12/2026 a la izquierda, bajo las placas. ---
     // Lee una línea "X juega <carta> → Bot N · ..." del registro: devuelve la carta y los jugadores a los que va dirigida.
@@ -153,22 +146,23 @@
     static FBox2D FeedCloseRect(){const FBox2D R=FeedRect();return FBox2D(FVector2D(R.Max.X-170,R.Min.Y+14),FVector2D(R.Max.X-20,R.Min.Y+74));}
     // Se oculta solo en los momentos a pantalla completa y con el explorador de descartes abierto.
     bool LogColumnAllowed() const {return bDuel&&InspectSlot==INDEX_NONE&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&!VictoryShown();}
-    bool LogTabsShown() const {return LogColumnAllowed()&&!bFeedExpanded;}
+    // La pestaña REGISTRO, "Ver todo" y la tira de eventos se reemplazan por el historial siempre visible.
+    bool LogTabsShown() const {return false;}
+    bool FeedShown() const {return bDuel&&bFeedExpanded&&(LogColumnAllowed()||bVictoryLog);}
     bool EventStripShown() const {return LogTabsShown()&&!bLogHidden;}
     static FBox2D EventStripRect(){return FBox2D(FVector2D(60,1306),FVector2D(1180,1516));}
-    void ToggleLog(){if(bFeedExpanded){bFeedExpanded=false;FeedOffset=0;SetLogHidden(false);}else SetLogHidden(!bLogHidden);}
+    void ToggleLog(){bFeedExpanded=!bFeedExpanded;FeedOffset=0;SetLogHidden(!bFeedExpanded);}
     void OpenFullLog(){bFeedExpanded=true;FeedOffset=0;}
     // Clic en la pestaña, en "Ver todo" o en "Cerrar" del historial completo.
     bool LogClick(FVector2D P)
     {
-        if(bFeedExpanded&&LogColumnAllowed()&&FeedCloseRect().ExpandBy(6).IsInside(P)){bFeedExpanded=false;FeedOffset=0;return true;}
         if(!LogTabsShown())return false;
         if(LogTabRect().ExpandBy(6).IsInside(P)){ToggleLog();return true;}
         if(LogAllRect().ExpandBy(6).IsInside(P)){OpenFullLog();return true;}
         return false;
     }
     bool OverLogControl(FVector2D P) const
-    {return (LogTabsShown()&&(LogTabRect().ExpandBy(6).IsInside(P)||LogAllRect().ExpandBy(6).IsInside(P)))||(bFeedExpanded&&FeedCloseRect().ExpandBy(6).IsInside(P));}
+    {return (LogTabsShown()&&(LogTabRect().ExpandBy(6).IsInside(P)||LogAllRect().ExpandBy(6).IsInside(P)));}
     FSlateRoundedBoxBrush LogTabBrush{Hex(TEXT("1B0D09"),.82f),14.f,Hex(TEXT("7A5A2E")),2.f};
     FSlateRoundedBoxBrush LogTabHoverBrush{Hex(TEXT("2A160E"),.92f),14.f,Hex(TEXT("E8B84A")),2.5f};
     void DrawLogTabs(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
