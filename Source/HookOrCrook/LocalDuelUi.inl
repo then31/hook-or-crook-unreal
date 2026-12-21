@@ -18,6 +18,10 @@
         if(Duel.BulletRevision!=BulletSeenRevision){BulletSeenRevision=Duel.BulletRevision;Controller->RefreshBulletRulesPresentation();}
         if(Duel.Phase==EHookDuelPhase::ActionChoice||Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::Finished){State.Cancel();InspectSlot=INDEX_NONE;}
         ChoicePage=0;ChoiceSelected=INDEX_NONE;AimSelected=INDEX_NONE;HandSelection.Reset();
+        // Con una sola opción posible queda elegida: solo falta confirmar.
+        if(HasActionChoice()&&Duel.ChoiceOptions.Num()==1&&Duel.Choice!=FHookLocalDuel::EChoice::PoisonDraw)ChoiceSelected=Duel.ChoiceOptions[0];
+        if(TableAiming()&&!HasActionChoice())
+        {int32 Only=INDEX_NONE,Count=0;for(int32 P=0;P<Duel.PlayerCount;++P)if(AimAllowed(P)){Only=P;++Count;}if(Count==1)AimSelected=Only;}
         if(Duel.EventSerial!=FeedSeen)LastFeedAt=AnimationTime;
         if(FeedOffset>0)FeedOffset+=FMath::Max(0,Duel.EventSerial-FeedSeen);
         FeedSeen=Duel.EventSerial;FeedOffset=FMath::Clamp(FeedOffset,0,FMath::Max(0,Duel.Events.Num()-1));
@@ -59,6 +63,7 @@
         Controller->ResetMatchPresentation();MenuScreen=1;MenuFocus=0;bDuel=false;bDuelPendingShot=false;bDuelRecycling=false;
         Deal=FHookInitialDealState(2,GetTypeHash(FGuid::NewGuid()));State.Cancel();State.Hand.Reset();Hovered=INDEX_NONE;InspectSlot=INDEX_NONE;
     }
+    float HoverHold=0;int32 HoverHoldKey=INDEX_NONE;static constexpr float HoverHoldMax=4.f;
     void TickDuel(float Delta)
     {
         if(!bDuel||bShowHelp||bPauseMenu)return;
@@ -79,7 +84,13 @@
         if(Duel.Phase==EHookDuelPhase::Revealing&&!bDuelPendingShot&&!Controller->IsBulletRestocking()&&!Controller->IsBulletRevealing())
         {Duel.BulletReady(Controller->CurrentBulletType());SyncDuel();}
         // Advance only the bot who owns the current decision.
-        if(!Busy()&&!IsLocalDecision()&&Duel.Phase!=EHookDuelPhase::Finished&&InspectSlot==INDEX_NONE&&!OverFeed(AimMouse)&&!OverStack(AimMouse)&&!ImpactHolding())
+        // Con el ratón sobre el historial o las acciones pendientes el bot espera para que leas, pero como mucho
+        // HoverHoldMax por decisión: tras pulsar un botón el ratón suele quedar ahí y el juego parecía colgado.
+        const int32 HoverKey=Duel.DecisionPlayer()*64+int32(Duel.Phase)+Duel.Stack.Num()*4096;
+        if(HoverKey!=HoverHoldKey){HoverHoldKey=HoverKey;HoverHold=0;}
+        bool Reading=OverFeed(AimMouse)||OverStack(AimMouse);
+        if(Reading&&!IsLocalDecision()){HoverHold+=Delta;if(HoverHold>HoverHoldMax)Reading=false;}
+        if(!Busy()&&!IsLocalDecision()&&Duel.Phase!=EHookDuelPhase::Finished&&InspectSlot==INDEX_NONE&&!Reading&&!ImpactHolding()&&!RevealHolding())
         {
             RivalDelay-=Delta;
             if(RivalDelay<=0)
@@ -162,4 +173,11 @@
     }
 
     void DrawMatchFeed(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
-    {DrawCleanFeed(G,E,L);}
+    {
+        // El cajón se dibuja más allá del borde para ocultar su borde izquierdo: se recorta al área del juego
+        // para que no asome sobre las franjas negras de la ventana.
+        const FVector2D A=G.LocalToAbsolute(FVector2D(0,0)),B=G.LocalToAbsolute(FVector2D(3840,2160));
+        E.PushClip(FSlateClippingZone(FSlateRect(A.X,A.Y,B.X,B.Y)));
+        DrawCleanFeed(G,E,L);
+        E.PopClip();
+    }

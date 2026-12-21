@@ -34,7 +34,7 @@
     bool DefenseMomentWanted() const
     {
         return bDuel&&MenuScreen==0&&Duel.Phase==EHookDuelPhase::Defense&&Duel.Target==LocalPlayer&&IsLocalDecision()
-            &&!TableAiming()&&!HandChoosing()&&!HasActionChoice()&&InspectSlot==INDEX_NONE&&Controller.IsValid()&&!Controller->IsBulletRevealing();
+            &&!TableAiming()&&!HandChoosing()&&!HasActionChoice()&&InspectSlot==INDEX_NONE&&Controller.IsValid()&&!Controller->IsBulletRevealing()&&!RevealHolding();
     }
     bool DefenseMomentShown() const {return DefenseAlpha>.5f&&DefenseMomentWanted();}
     bool ImpactShown() const {return bImpactActive&&ImpactAlpha>.5f;}
@@ -44,6 +44,7 @@
     void ArmImpact(){bImpactActive=true;ImpactAge=0;ImpactBefore=MomentSnapshot;}
     void TickMoments(float Delta)
     {
+        TickReveal(Delta);
         const float Step=Delta/.3f;
         DefenseAlpha=FMath::Clamp(DefenseAlpha+(DefenseMomentWanted()?Step:-Step),0.f,1.f);
         // El impacto dura mientras se muestra el resultado de la explosión (o 4 s si terminó la partida).
@@ -162,6 +163,7 @@
         // Etapa 7: el duelo como espectador va debajo; si la bala pasa a apuntarte, la ventana de defensa entra encima.
         if(SpectatorAlpha>0)DrawSpectatorMoment(G,E,L,SpectatorAlpha);
         if(DefenseAlpha>0)DrawDefenseMoment(G,E,L+(SpectatorAlpha>0?9:0),DefenseAlpha);
+        if(RevealAlpha>0)DrawRevealMoment(G,E,L+1,RevealAlpha);
     }
 
     // --- Ventana de defensa ---

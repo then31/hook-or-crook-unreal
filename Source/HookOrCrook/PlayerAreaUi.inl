@@ -2,6 +2,8 @@
     // Solo presentación: lee el estado del duelo y llama a las mismas acciones de siempre.
     TArray<TStrongObjectPtr<UTexture2D>> PlayerAreaTextures;
     TArray<FSlateBrush> PortraitBrushes,GrayPortraitBrushes,HandBrushes;
+    // Iconos de SignalIcon por tipo (SourceArt/Redesign/Icons, Scripts/apply_icons.py); vacío = se dibuja con líneas.
+    TArray<FSlateBrush> IconBrushes;
     FSlateBrush PrimaryBrush,PrimaryHoverBrush,PrimaryOffBrush;
     // Retrato en gris para eliminados (Scripts/generate_gray_portraits.py); si falta, el de color.
     const FSlateBrush& PortraitFor(int32 Cast,bool bGray) const
@@ -21,6 +23,10 @@
         Brush(TEXT("/Game/HookOrCrook/Textures/Redesign/UI/T_Button_Primary.T_Button_Primary"),PrimaryBrush);
         Brush(TEXT("/Game/HookOrCrook/Textures/Redesign/UI/T_Button_PrimaryHover.T_Button_PrimaryHover"),PrimaryHoverBrush);
         Brush(TEXT("/Game/HookOrCrook/Textures/Redesign/UI/T_Button_PrimaryOff.T_Button_PrimaryOff"),PrimaryOffBrush);
+        // 0 objetivo (se queda la mira de líneas), 1 congelado, 2 escudo, 3 no target, 4 veneno, 5 rápida.
+        static const TCHAR* IconNames[]={nullptr,TEXT("State_Frozen"),TEXT("Type_Defense"),TEXT("State_NoTarget"),TEXT("Dmg_Poison"),TEXT("Type_Quick")};
+        IconBrushes.SetNum(UE_ARRAY_COUNT(IconNames));
+        for(int32 I=0;I<UE_ARRAY_COUNT(IconNames);++I)if(IconNames[I])Brush(FString::Printf(TEXT("/Game/HookOrCrook/Textures/Redesign/Icons/T_Icon_%s.T_Icon_%s"),IconNames[I],IconNames[I]),IconBrushes[I]);
     }
 
     // --- Geometría (unidades de diseño 3840 x 2160) ---
@@ -238,7 +244,7 @@
         case EHookDuelPhase::Retaliation:return TEXT("El daño ya ocurrió: represalia o carta rápida.");
         case EHookDuelPhase::GlobalResponse:return TEXT("Daño inevitable pendiente: puedes usar rápidas.");
         case EHookDuelPhase::AwaitDefense:return TEXT("Prepárate para defenderte.");
-        case EHookDuelPhase::Result:return TEXT("El disparo terminó.");
+        case EHookDuelPhase::Result:return Duel.Message.Contains(TEXT("pierdes este turno"))?FString(TEXT("Estás congelado: robas 1 carta y pierdes este turno.")):FString(TEXT("El disparo terminó."));
         default:return TEXT("");
         }
     }

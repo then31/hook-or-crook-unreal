@@ -37,8 +37,8 @@
     bool StackShown() const {return bDuel&&!Duel.Stack.IsEmpty()&&!HandChoosing()&&!HasCardPanel()&&!TableAiming()&&!HasActionChoice()&&PreviewCardId()==INDEX_NONE;}
     // Con la franja derecha ocupada (detalle o pila), el panel de acción no dibuja fase ni instrucción: irían debajo.
     bool RightBandBusy() const {return PreviewCardId()!=INDEX_NONE||StackShown();}
-    bool OverStack(FVector2D P) const {return bDuel&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&InspectSlot==INDEX_NONE&&!HasCardPanel()&&!TableAiming()&&!HasActionChoice()&&!Duel.Stack.IsEmpty()&&StackPanelRect().IsInside(P);}
-    bool ReadingTable() const {return ImpactHolding()||bShowHelp||bPauseMenu||OverFeed(AimMouse)||InspectSlot!=INDEX_NONE||HasCardPanel()||Hovered!=INDEX_NONE||OverStack(AimMouse);}
+    bool OverStack(FVector2D P) const {return bDuel&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&!RevealShown()&&InspectSlot==INDEX_NONE&&!HasCardPanel()&&!TableAiming()&&!HasActionChoice()&&!Duel.Stack.IsEmpty()&&StackPanelRect().IsInside(P);}
+    bool ReadingTable() const {return ImpactHolding()||RevealHolding()||bShowHelp||bPauseMenu||OverFeed(AimMouse)||InspectSlot!=INDEX_NONE||HasCardPanel()||Hovered!=INDEX_NONE||OverStack(AimMouse);}
     void ToggleManual(){bManualControl=!bManualControl;AutoAdvanceWait=0;}
     bool FlowClick(FVector2D P)
     {
@@ -169,5 +169,6 @@
         }
         for(const FString& Row:StackEffectLines(Index))Line(Row,Barlow(28,500),Hex(TEXT("E8D6B8")),33);
         if(OverStack(AimMouse)&&A.Card/4!=4)
-            for(int32 Target:A.Targets)if(Duel.Valid(Target))DrawAimCurve(G,E,L+2,FVector2D(B.Min.X,B.GetCenter().Y),AimAnchor(Target)+(Target==0?FVector2D(140,-20):FVector2D(0,150)),Gold);
+            // Mira amarilla (secundaria) sobre cada objetivo de la carta, en vez de una curva (16/12/2026).
+            for(int32 Target:A.Targets)if(Duel.Valid(Target)&&Duel.Alive(Target))DrawCrosshair(G,E,L+2,TargetMarkCenter(Target),TargetMarkRadius(Target),false,1.f);
     }

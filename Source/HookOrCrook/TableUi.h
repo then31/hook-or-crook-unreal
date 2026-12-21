@@ -23,6 +23,7 @@
 #include "ShuffleMotion.h"
 #include "Misc/Guid.h"
 #include "HookTableController.h"
+#include "HookBulletRevealFX.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
@@ -211,6 +212,7 @@ public:
         if(MenuScreen!=0){if(bShowHelp){bShowHelp=false;return FReply::Handled();}if(E.GetEffectingButton()==EKeys::LeftMouseButton)MenuActivate(MenuHit(Point));return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(E.GetEffectingButton()==EKeys::LeftMouseButton&&FlowClick(Point))return FReply::Handled().SetUserFocus(SharedThis(this));
         if(bShowHelp||bPauseMenu)return FReply::Handled();
+        if(RevealShown()){SkipReveal();return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(DefenseMomentShown()){DefenseMomentClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(SpectatorShown()){SpectatorClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(ImpactShown()){ImpactClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
@@ -280,6 +282,8 @@ public:
         if(bPauseMenu)
         {if(K==EKeys::Escape||K==EKeys::P)SetPause(false);else if(K==EKeys::F)ToggleManual();else if(K==EKeys::Down||K==EKeys::Tab)PauseFocus=(PauseFocus+1)%6;else if(K==EKeys::Up)PauseFocus=(PauseFocus+5)%6;else if(K==EKeys::Enter||K==EKeys::SpaceBar)PauseActivate(PauseFocus);return FReply::Handled();}
         if(K==EKeys::P){SetPause(true);return FReply::Handled();}
+        // Escena de bala: cualquier tecla la salta (Esc abre la pausa; F, el avance asistido).
+        if(RevealShown()){if(K==EKeys::Escape)SetPause(true);else if(K==EKeys::F)ToggleManual();else SkipReveal();return FReply::Handled();}
         // Etapa 7: en el duelo de espectador cualquier tecla equivale a "Saltar" (Esc sigue abriendo la pausa; F, el avance asistido).
         if(SpectatorShown()){if(K==EKeys::Escape)SetPause(true);else if(K==EKeys::F)ToggleManual();else SpectatorSkip();return FReply::Handled();}
         if(K==EKeys::Escape&&bFeedExpanded&&(bVictoryLog||FeedShown())){bFeedExpanded=false;FeedOffset=0;bLogHidden=true;return FReply::Handled();}
@@ -399,6 +403,40 @@ public:
             return Room&&Shown&&Hidden&&Back&&Full&&Closed&&KeyHide&&KeyShow&&KeyClose&&Waiting;
         }
         // Ventana de elección (cancelar una acción o elegir jugador): comprueba que se abre con la opción elegida; la captura enseña las cartas y caras nuevas.
+        // Miras de objetivo (16/12/2026): roja en el objetivo 1 y amarilla en el 2, como tras un Bullseyes.
+        if(Scenario==TEXT("target_marks"))
+        {
+            BotCount=3;SetDuelCamera(0,false);StartDuel();Duel.Continue(0);Duel.ChooseTarget(0,1);Duel.Targets={1,2};SyncDuel();DiscardRemaining=0;AimChanged=AnimationTime-1;
+            return ShowTargetMarks()&&Duel.Primary==1&&Duel.Targets.Contains(2);
+        }
+        // Escena de cada bala (16/12/2026): reveal_0..reveal_9 la abren a mitad; reveal_skip la salta con una tecla; reveal_live dispara de verdad.
+        if(Scenario.StartsWith(TEXT("reveal_")))
+        {
+            BotCount=3;SetDuelCamera(0,false);StartDuel();Duel.Continue(0);Duel.ChooseTarget(0,1);SyncDuel();DiscardRemaining=0;
+            const FString Arg=Scenario.Mid(7);
+            if(Arg.StartsWith(TEXT("live")))
+            {
+                // reveal_live = Eat Lead!; reveal_liveN = la bala N.
+                const int32 Want=Arg.Len()>4?FCString::Atoi(*Arg.Mid(4)):0;
+                auto& B=Controller->GetBulletRulesState();int32 Lead=INDEX_NONE;
+                for(int32 Id:B.DrawPile)if(FHookBulletDeckState::TypeOf(Id)==Want){Lead=Id;break;}
+                if(Lead==INDEX_NONE)return false;
+                B.DrawPile.Remove(Lead);B.DrawPile.Add(Lead);Controller->RefreshBulletRulesPresentation();SyncDuel();DiscardRemaining=0;
+                DuelPrimary();
+                return Duel.Phase==EHookDuelPhase::Revealing&&Controller->CurrentBulletType()==Want;
+            }
+            if(Arg==TEXT("skip"))
+            {
+                ArmReveal(4,1,0,0);TickReveal(.02f);RevealAlpha=1;const bool Held=RevealHolding()&&RevealShown()&&ReadingTable();
+                OnKeyDown(FGeometry(),FKeyEvent(EKeys::SpaceBar,FModifierKeysState(),0,false,0,0));
+                UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY reveal_skip held=%d after=%d"),Held,RevealHolding());
+                return Held&&!RevealHolding();
+            }
+            if(!Arg.IsNumeric())return false;
+            const int32 Type=FCString::Atoi(*Arg);if(Type<0||Type>9||Type==2)return false;
+            ArmReveal(Type,1,0,0);TickReveal(.02f);
+            return RevealHolding()&&ReadingTable()&&!LogColumnAllowed();
+        }
         if(Scenario==TEXT("choice_cards")||Scenario==TEXT("choice_players"))
         {
             BotCount=3;StartDuel();Duel.Continue(0);Duel.ChooseTarget(0,1);SyncDuel();DiscardRemaining=0;ChoicePage=0;
@@ -792,6 +830,7 @@ private:
 #include "CenterTableUi.inl"
 #include "PlayerAreaUi.inl"
 #include "MomentsUi.inl"
+#include "BulletMomentsUi.inl"
 #include "ScreensUi.inl"
 #include "SpectatorUi.inl"
     // Rediseño v1, etapa 4: las cartas jugables suben y brillan en latón; en defensa o respuesta las demás se apagan.
@@ -926,7 +965,7 @@ private:
         const FString Kind=Bullet?FHookBulletCardInfo::ForType(Type).Type:FHookActionCardInfo::ForId(Id).Timing;
         const FString Effect=Bullet?FHookBulletCardInfo::ForType(Type).Effect:FHookActionCardInfo::ForId(Id).Effect;
         float Y=TextWrapped(G,E,L+2,Name,Pirata(66),FVector2D(2410,1080),710,72,UiCream());
-        Y=TextWrapped(G,E,L+2,Kind.ToUpper(),SpacedBarlow(28,700),FVector2D(2410,Y+8),710,40,UiGold());
+        Y=TextWrapped(G,E,L+2,UpperEs(Kind),SpacedBarlow(28,700),FVector2D(2410,Y+8),710,40,UiGold());
         TextWrapped(G,E,L+2,Effect,Barlow(36,500),FVector2D(2410,Y+18),710,48,UiBody());
         TextCentered(G,E,L+2,FString::Printf(TEXT("Carta %d de %d en el descarte"),InspectSelected+1,InspectCards.Num()),Barlow(30,500),FVector2D(2765,1830),UiMuted());
     }

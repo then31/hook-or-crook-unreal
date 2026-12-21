@@ -75,7 +75,7 @@ Elenco: los 5 personajes pintados reemplazan a los retratos circulares de los bo
   - "N cartas" en Barlow 600 de 41;
   - debajo, la ficha del estado si la tiene (píldora con icono: ENVENENADO verde, CONGELADO hielo, NO TARGET latón).
 - Objetivo elegido: la placa pasa a fondo #2A0B08, borde #FF4A32 de 5 y brillo rojo, con "OBJETIVO" encima (Barlow 700 de 34, espaciado amplio, #FF8A70). La figura recibe un contorno rojo suave.
-- Flecha de objetivo: curva discontinua roja (#FF4A32, grosor 10, trazos de 29 y huecos de 24) desde tu retrato hasta la placa del objetivo. Reemplaza las flechas actuales.
+- ~~Flecha de objetivo~~: reemplazada el 16/12/2026 por las mirillas de la sección "Mirillas de objetivo".
 - Rival eliminado: la figura en gris al 50 % de brillo y la placa con "ELIMINADO".
 - Turno de un rival: su placa con borde latón y la figura un poco más iluminada.
 
@@ -204,6 +204,51 @@ Mismo lenguaje que las cartas de acción: el arte llena la carta, con un borde d
 - **Cara grande** (`T_BulletFace_XX`, 928 × 1216 con margen de 80): con el efecto y un brillo del color de su categoría. La usan la ventana de defensa, el duelo de espectador, el explorador de descartes y las acciones pendientes.
 - **Sin cambios:** el reverso, el tambor y la explosión ilustrada de @#$%!.
 - **Origen:** `Scripts/generate_redesign_bullets.py` y `Scripts/apply_redesign_bullets.py`, con el arte de `new_images`; no hizo falta arte nuevo.
+
+## Mirillas de objetivo (16/12/2026)
+
+El usuario pidió reemplazar la flecha de objetivo por mirillas sobre los personajes, manteniendo la estética del saloon. Referencia: el artboard "Mesa de juego · tu turno" del lienzo.
+
+**Se quita:** la curva roja discontinua que va de tu retrato a la placa del objetivo, en la mesa y en cualquier otra pantalla donde aparezca. Si algún rival (bot) apunta, tampoco se dibuja flecha.
+
+**Mirilla del objetivo** (dibujada encima de la figura, por delante de todo menos de la mano y los paneles):
+- **Posición:** centrada en el pecho de la figura, a un 30 % de su altura visible desde la cabeza. Diámetro 480 (unidades de 3840 × 2160); en los asientos lejanos con 5 rivales, el 85 %, igual que la figura.
+- **Capas, de afuera hacia adentro:**
+  - un aro latón #E8B84A discontinuo (grosor 5, trazos de 17 y huecos de 22) al 85 %;
+  - un aro pólvora #FF4A32 de grosor 12 a un 78 % del radio;
+  - cuatro trazos en cruz pólvora (grosor 10, puntas redondas) que entran desde el borde y se cortan antes del centro;
+  - un aro interior pólvora de grosor 6 a un tercio del radio;
+  - una cruz fina pergamino #FFF1D6 junto al centro y un punto central del mismo color;
+  - cuatro muescas triangulares latón en las diagonales.
+- **Brillo:** rojo suave alrededor (como el halo del botón principal) y una sombra oscura fina para que se lea sobre fondos claros.
+- **Movimiento:**
+  - Al fijar el objetivo, la mirilla entra desde 1,4 veces su tamaño con el aro latón girando 90° en 0,25 s y se asienta.
+  - Mientras esté fija, el aro latón gira despacio (una vuelta cada 12 s) y el aro rojo late suavemente (escala 1,00 a 1,03, 1,6 s).
+- La figura del objetivo pierde el contorno rojo fuerte de la etapa 2 y queda con un halo rojo leve. La placa sigue con borde rojo y "OBJETIVO".
+
+**Mirillas de los otros objetivos posibles** (solo mientras eliges objetivo, o con el cursor sobre "Cambiar objetivo"):
+- Sobre cada rival que se puede elegir hay una mirilla pergamino #F3E6CF al 45 %, de diámetro 288: un aro discontinuo y cuatro trazos en cruz, sin rojo ni amarillo, para que no se confunda con las mirillas de objetivo.
+- Al pasar el cursor por encima de un rival, su mirilla pasa a la versión roja completa, sin el giro de entrada. Al hacer clic, queda fija.
+- Los rivales que no se pueden elegir (No Target, congelados, eliminados) no llevan mirilla.
+
+**Objetivos secundarios en amarillo** (pedido del usuario, 16/12/2026):
+- El objetivo principal lleva siempre la mirilla roja grande. Los objetivos secundarios (los que agregan Bullseyes o Trick Shot, y quien recibe el daño dirigido de Bite the Dust!) llevan la mirilla amarilla.
+- **Mirilla amarilla:** amarillo #FFD23F, al 75 % del tamaño de la principal (360). Lleva un aro exterior pergamino discontinuo al 60 %, un aro amarillo de grosor 14, el aro interior y cuatro trazos en cruz amarillos, un punto central pergamino, sin muescas y con brillo amarillo #FFC21A.
+- **Movimiento:** entra igual que la roja (desde 1,4 veces, 0,25 s) en el momento en que la carta agrega a ese objetivo, sin giro continuo y con un latido más lento (2 s).
+- **Placa:** la del objetivo secundario pasa a borde amarillo #FFD23F de grosor 5, fondo #241A06 y brillo amarillo, con el rótulo "OBJETIVO 2 · <carta que lo agregó>" (o 3, 4…) en Barlow 700 de 34, #FFE07A.
+- Cuando le toca defenderse a un secundario, su mirilla no cambia de color: el orden ya se ve en la fila de objetivos del duelo.
+- Si el objetivo pasa a ser otro (Return to Sender o una redirección), la mirilla salta a la nueva figura en 0,2 s.
+
+**Cuando el objetivo eres tú:** no se dibuja mirilla sobre ti en la mesa. La ventana de defensa ya lo deja claro.
+
+**Duelo de espectador y ventana de defensa:** no llevan mirilla. Ahí la composición frente a frente ya dice quién dispara a quién.
+
+**Pruebas:** escenarios QA:
+- `reticle_target`: fijar un objetivo, comprobar que hay mirilla y que no hay flecha;
+- `reticle_choose`: en la fase Objetivo hay mirillas latón solo sobre los rivales elegibles;
+- `reticle_multi`: Bullseyes con dos objetivos; el principal con mirilla roja y el segundo con amarilla y placa "OBJETIVO 2 · BULLSEYES".
+
+Todas con passed=1, más HookOrCrook.* 33/33, sin tocar el motor de reglas.
 
 ## Pendientes visuales (repaso del 15/12/2026)
 

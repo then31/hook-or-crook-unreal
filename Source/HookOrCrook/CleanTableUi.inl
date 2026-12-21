@@ -39,7 +39,7 @@
         const auto Gold=SignalGold();const int32 Max=FHookHandSelectionPolicy::Maximum(Duel,LocalPlayer);
         const bool Optional=FHookHandSelectionPolicy::Optional(Duel);
         // Rediseño v1, etapa 4: la elección en la mano usa el mismo panel de acción.
-        const FString Ask=Optional?FString::Printf(TEXT("Puedes descartar hasta %d cartas"),Max):FString::Printf(TEXT("Elige %d %s de tu mano"),Max,Max==1?TEXT("carta"):TEXT("cartas"));
+        const FString Ask=Optional?FString::Printf(TEXT("Puedes descartar hasta %d %s"),Max,Max==1?TEXT("carta"):TEXT("cartas")):FString::Printf(TEXT("Elige %d %s de tu mano"),Max,Max==1?TEXT("carta"):TEXT("cartas"));
         const bool Ready=HandChoiceReady()&&!Busy();
         DrawActionPanel(G,E,L,PhaseTitle(),FString::Printf(TEXT("%s · %d de %d"),*Ask,HandSelection.Num(),Max),Optional&&HandSelection.IsEmpty()?TEXT("Continuar sin descartar"):TEXT("Confirmar descarte"),Ready,TEXT("Limpiar selección"),!HandSelection.IsEmpty());
         for(int32 I=0;I<State.Hand.Num();++I)
@@ -164,7 +164,7 @@
     static FBox2D LogTabRect(){return FBox2D(FVector2D(40,1238),FVector2D(250,1292));}
     static FBox2D LogAllRect(){return FBox2D(FVector2D(262,1238),FVector2D(400,1292));}
     // Se oculta solo en los momentos a pantalla completa y con el explorador de descartes abierto.
-    bool LogColumnAllowed() const {return bDuel&&InspectSlot==INDEX_NONE&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&!VictoryShown();}
+    bool LogColumnAllowed() const {return bDuel&&InspectSlot==INDEX_NONE&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&!RevealShown()&&!VictoryShown();}
     // La pestaña REGISTRO, "Ver todo" y la tira de eventos se reemplazan por el historial siempre visible.
     bool LogTabsShown() const {return false;}
     bool FeedShown() const {return bDuel&&FeedSlide>.001f&&(LogColumnAllowed()||bVictoryLog);}

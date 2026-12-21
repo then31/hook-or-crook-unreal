@@ -96,62 +96,54 @@ def bullet_badge(size):
     w, h = size
     badge = Image.new('RGBA', size, (0, 0, 0, 0))
     badge.paste(Image.new('RGBA', size, TAB + (255,)), (0, 0), rounded_mask(size, int(h * 0.28)))
-    d = ImageDraw.Draw(badge)
-    # Cada bala: punta ojival, vaina y una ranura negra entre las dos.
-    bw = w * 0.16
-    top, shoulder, bottom = h * 0.16, h * 0.46, h * 0.84
-    for cx in (w * 0.37, w * 0.63):
-        x0, x1 = cx - bw / 2, cx + bw / 2
-        tip = [(cx, top)]
-        for k in range(1, 9):
-            t = k / 8.0
-            tip.append((cx + (bw / 2) * (1 - (1 - t) ** 2), top + (shoulder - top) * t))
-        ogive = tip + [(x1, shoulder), (x0, shoulder)] + [(2 * cx - px, py) for px, py in reversed(tip[1:])]
-        d.polygon(ogive, fill=WHITE)
-        d.rectangle((x0, shoulder + h * 0.05, x1, bottom), fill=WHITE)
+    icon = icon_layer(icon_mask('Bullet'), int(h * 0.92))
+    badge.alpha_composite(icon, ((w - icon.width) // 2, (h - icon.height) // 2))
     return badge
 
 
+ICONS = os.path.join(ROOT, 'SourceArt', 'Redesign', 'Icons', '512')
+# Iconos de efecto por bala (siluetas blancas de SourceArt/Redesign/Icons, 18/12/2026): (principal, burbuja o None).
+# Los mismos símbolos que la carta original, ahora en limpio en vez de recortados de las cartas mini.
+EFFECT_ICONS = [
+    ('Dmg_Normal', None),            # Eat Lead!
+    ('Dmg_Pierce', None),            # To the Bone!
+    ('Dmg_Unavoidable', None),       # @#$%!
+    ('Dmg_Normal', 'Dmg_Targeted'),  # Bite the Dust!
+    ('Dmg_Normal', 'Dmg_Poison'),    # Rattlesnake!
+    ('Dmg_Targeted', 'State_Frozen'),  # Freeze!
+    ('State_NoTarget', None),        # Lucky Break!
+    ('State_NoTarget', None),        # Miss!
+    ('State_NoTarget', None),        # Reload!
+    ('Dmg_Targeted', None),          # Shocker!
+]
 _ICONS = {}
 
 
+def icon_mask(name):
+    """Alfa del icono de 512, recortado a un cuadrado centrado con el mismo margen que los recortes viejos (0,86)."""
+    a = np.asarray(Image.open(os.path.join(ICONS, 'T_Icon_%s.png' % name)).convert('RGBA'))[:, :, 3].astype(np.float32) / 255.0
+    ys, xs = np.nonzero(a > 0.05)
+    cx, cy = (xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2
+    half = int(max(xs.max() - xs.min(), ys.max() - ys.min()) / 2 / 0.86) + 2
+    out = np.zeros((2 * half, 2 * half), np.float32)
+    oy, ox = int(cy - half), int(cx - half)
+    h, w = a.shape
+    sy0, sx0, sy1, sx1 = max(0, oy), max(0, ox), min(h, oy + 2 * half), min(w, ox + 2 * half)
+    out[sy0 - oy:sy1 - oy, sx0 - ox:sx1 - ox] = a[sy0:sy1, sx0:sx1]
+    return out
+
+
 def effect_icons(index):
-    """Iconos de efecto de la carta original (SourceArt/BulletMini, esquina inferior izquierda), como máscaras blancas.
-
-    Devuelve (principal, secundario o None, None). El secundario es la burbuja de Bite the Dust!, Rattlesnake! y Freeze!.
-    Las zonas son fijas (todas las cartas originales comparten maqueta): el icono principal en x 15–93, y 308–375
-    y la burbuja con centro (105, 295) y radio 24, en píxeles de la carta de 280 x 400."""
-    if index in _ICONS:
-        return _ICONS[index]
-    src = np.asarray(Image.open(os.path.join(OLD, 'Bullet_%02d.png' % index)).convert('RGB')).astype(np.int16)
-    mx, mn = src.max(2), src.min(2)
-    white = np.clip((mn - 110) / 110.0, 0, 1) * ((mx - mn) < 40)
-
-    def take(x0, y0, x1, y1, circle=None):
-        m = white[y0:y1, x0:x1].copy()
-        if circle:
-            yy, xx = np.mgrid[y0:y1, x0:x1]
-            m *= ((xx - circle[0]) ** 2 + (yy - circle[1]) ** 2) <= circle[2] ** 2
-        ys, xs = np.nonzero(m > 0.25)
-        cx, cy = (xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2
-        half = int(max(xs.max() - xs.min(), ys.max() - ys.min()) / 2 / 0.86) + 2
-        a = np.zeros((2 * half, 2 * half))
-        oy, ox = int(cy - half), int(cx - half)
-        h, w = m.shape
-        sy0, sx0, sy1, sx1 = max(0, oy), max(0, ox), min(h, oy + 2 * half), min(w, ox + 2 * half)
-        a[sy0 - oy:sy1 - oy, sx0 - ox:sx1 - ox] = m[sy0:sy1, sx0:sx1]
-        return a
-
-    main = take(15, 308, 93, 375)
-    sub = take(78, 268, 132, 322, (105, 295, 24)) if index in (3, 4, 5) else None
-    _ICONS[index] = (main, sub, None)
+    """Devuelve (principal, secundario o None, None) como máscaras; el secundario va en la burbuja."""
+    if index not in _ICONS:
+        main, sub = EFFECT_ICONS[index]
+        _ICONS[index] = (icon_mask(main), icon_mask(sub) if sub else None, None)
     return _ICONS[index]
 
 def icon_layer(mask, px):
     """Máscara blanca reescalada a px con bordes nítidos (se agranda y se vuelve a contrastar)."""
     img = Image.fromarray((mask * 255).astype(np.uint8)).resize((px, px), Image.LANCZOS)
     a = np.asarray(img).astype(np.float32) / 255.0
-    a = np.clip((a - 0.5) * 2.6 + 0.5, 0, 1)
     layer = Image.new('RGBA', (px, px), WHITE + (0,))
     layer.putalpha(Image.fromarray((a * 255).astype(np.uint8)))
     return layer

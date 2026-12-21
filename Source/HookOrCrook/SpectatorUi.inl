@@ -18,9 +18,9 @@
     static const TCHAR* DuelCameraNote(int32 V)
     {
         static const TCHAR* Notes[]={
-            TEXT("Todos los disparos se ven en el duelo a pantalla completa."),
-            TEXT("Solo la ventana de defensa, cuando la bala te apunta a ti."),
-            TEXT("El duelo de espectador dura la mitad y entra sin animación.")};
+            TEXT("Cada bala tiene su escena y todos los disparos se ven en el duelo a pantalla completa."),
+            TEXT("Solo la escena de la bala y la ventana de defensa cuando la bala te apunta a ti."),
+            TEXT("La escena de cada bala y el duelo de espectador duran la mitad.")};
         return Notes[FMath::Clamp(V,0,2)];
     }
     void LoadDuelCamera()
@@ -49,7 +49,7 @@
     bool SpectatorWanted() const
     {
         return DuelCamera!=1&&!bSpectatorResponding&&SpectatorPhase()&&!TableAiming()&&!HandChoosing()&&!HasActionChoice()
-            &&InspectSlot==INDEX_NONE&&!bImpactActive&&Controller.IsValid()&&!Controller->IsBulletRevealing();
+            &&InspectSlot==INDEX_NONE&&!bImpactActive&&Controller.IsValid()&&!Controller->IsBulletRevealing()&&!RevealHolding();
     }
     // Entre dos objetivos de la misma bala el duelo no se cierra: un instante sin fase de defensa no lo baja.
     bool SpectatorKeep() const
@@ -222,7 +222,7 @@
         FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(3840,134),FSlateLayoutTransform(FVector2D(0,2026))),White,ESlateDrawEffect::None,FLinearColor(0,0,0,Alpha));
         // Títulos.
         // En tu propio disparo no estás "mirando": la cabecera lo dice.
-        const FString Kicker=FString::Printf(TEXT("TURNO %d · %s"),FMath::Max(1,Duel.Turn),Att==LocalPlayer?TEXT("TU DISPARO"):TEXT("ESTÁS MIRANDO"));
+        const FString Kicker=FString::Printf(TEXT("TURNO %d · %s"),FMath::Max(1,Duel.Turn),Att!=LocalPlayer?TEXT("ESTÁS MIRANDO"):Duel.Active==LocalPlayer?TEXT("TU DISPARO"):TEXT("DESVÍAS LA BALA"));
         const FSlateFontInfo KF=SpacedBarlow(41,700);const FVector2D KS=Measure(Kicker,KF);
         TextAt(G,E,L+3,Kicker,KF,FVector2D(1920-KS.X*.5f,166),Hex(TEXT("D9B48A"),Alpha));
         const FString Title=SpectatorTitle(Def,Att);

@@ -14,7 +14,11 @@
         if(ChoiceIsPoison())return Value==0?TEXT("Omitir robo · sin daño"):TEXT("Robar 1 · recibir 1 herida");
         if(ChoiceIsPlayer())return Who(Value);
         if(Duel.Choice==FHookLocalDuel::EChoice::PeekBullet)return FHookBulletCardInfo::ForType(FHookBulletDeckState::TypeOf(Value)).Name;
-        const int32 Id=ChoiceCardId(Value);return Id==INDEX_NONE?FString():FString(FHookActionCardInfo::ForId(Id).Name);
+        const int32 Id=ChoiceCardId(Value);if(Id==INDEX_NONE)return FString();
+        // Al cancelar, decir de quién es cada acción: con dos cartas iguales en la pila no se sabría cuál es cuál.
+        if(Duel.Choice==FHookLocalDuel::EChoice::CancelAction)for(const auto& A:Duel.Stack)if(A.Serial==Value)
+            return FString::Printf(TEXT("%s · de %s"),FHookActionCardInfo::ForId(Id).Name,A.Actor==LocalPlayer?TEXT("ti"):*Who(A.Actor));
+        return FString(FHookActionCardInfo::ForId(Id).Name);
     }
     void ConfirmActionChoice()
     {
@@ -51,8 +55,8 @@
         FString CardName,Instruction;
         if(Duel.ChoiceTitle.Split(TEXT(" · "),&CardName,&Instruction))
         {
-            TextAt(G,E,L+3,CardName.ToUpper(),SpacedBarlow(32,700),FVector2D(640,236),Gold);
-            Instruction=Instruction.Left(1).ToUpper()+Instruction.Mid(1);
+            TextAt(G,E,L+3,UpperEs(CardName),SpacedBarlow(32,700),FVector2D(640,236),Gold);
+            Instruction=UpperEs(Instruction.Left(1))+Instruction.Mid(1);
         }
         else Instruction=Duel.ChoiceTitle;
         TextWrapped(G,E,L+3,Instruction,Pirata(84),FVector2D(640,282),2200,92,UiCream());

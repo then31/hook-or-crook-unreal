@@ -30,6 +30,8 @@
     FString CastNames(const FString& Text) const
     {
         FString Out=Text;
+        // El registro llama "Tu personaje" al jugador local; se pasa a "Tú" para conjugarlo abajo ("Juegas", "Recibes").
+        Out.ReplaceInline(TEXT("Tu personaje"),TEXT("Tú"),ESearchCase::CaseSensitive);
         for(int32 P=FMath::Max(1,Duel.PlayerCount-1);P>=1;--P)Out.ReplaceInline(*FString::Printf(TEXT("Bot %d"),P),CastInfo(RivalCast(P)).Name,ESearchCase::CaseSensitive);
         // El estado del duelo usa "Tú" como nombre en tercera persona ("apunta a Tú", "Tú recibe"); aquí se conjuga.
         Out.ReplaceInline(TEXT(" a Tú"),TEXT(" a ti"),ESearchCase::CaseSensitive);
@@ -208,6 +210,12 @@
     FSlateRoundedBoxBrush PlateBrush{Hex(TEXT("1B0D09"),.9f),14.f,Hex(TEXT("7A5A2E")),3.f};
     FSlateRoundedBoxBrush PlateTurnBrush{Hex(TEXT("1B0D09"),.92f),14.f,Hex(TEXT("E8B84A")),5.f};
     FSlateRoundedBoxBrush PlateTargetBrush{Hex(TEXT("2A0B08"),.94f),14.f,Hex(TEXT("FF4A32")),5.f};
+    FSlateRoundedBoxBrush PlateSideBrush{Hex(TEXT("241A06"),.94f),14.f,Hex(TEXT("FFD23F")),5.f};
+    FString TargetPlateLabel(int32 P) const
+    {
+        if(IsMarkedTarget(P))return TEXT("OBJETIVO");
+        const int32 N=SideTargetNumber(P);return N?FString::Printf(TEXT("OBJETIVO %d"),N):FString();
+    }
     FSlateRoundedBoxBrush PlateAimBrush{Hex(TEXT("1B0D09"),.9f),14.f,Hex(TEXT("4FB8C9")),3.f};
     FSlateRoundedBoxBrush PlateAimFocusBrush{Hex(TEXT("1B0D09"),.94f),14.f,Hex(TEXT("FFCF6A")),5.f};
     FSlateRoundedBoxBrush GlowBrush{FLinearColor::White,40.f};
@@ -238,14 +246,14 @@
     FBox2D RivalPlateRect(int32 P) const
     {
         const FRivalSeat S=RivalSeat(P);const bool Alive=!bDuel||Duel.Alive(P);
-        const bool Target=IsMarkedTarget(P);
+        const FString Label=TargetPlateLabel(P);const bool Target=!Label.IsEmpty();
         float W=Measure(Who(P),Pirata(67)).X;
         const float RowW=Alive?4*38.f+3*14.f+24.f+Measure(CardsLabel(P),Barlow(41,600)).X:Measure(TEXT("ELIMINADO"),SpacedBarlow(41,700)).X;
         W=FMath::Max(W,RowW);
         float PillW=0;const TArray<FPill> Pills=RivalPills(P);
         for(const FPill& Pill:Pills)PillW+=Measure(Pill.Label,SpacedBarlow(34,700)).X+38+48+14;
         W=FMath::Max(W,PillW-14);
-        if(Target)W=FMath::Max(W,Measure(TEXT("OBJETIVO"),SpacedBarlow(34,700)).X);
+        if(Target)W=FMath::Max(W,Measure(Label,SpacedBarlow(34,700)).X);
         float H=24+(Target?34*1.25f+8:0)+67*1.05f+14+(Alive?46:56)+(Pills.IsEmpty()?0:14+58)+24;
         W+=86;
         return FBox2D(FVector2D(S.CX-W*.5f,PlateTop),FVector2D(S.CX+W*.5f,PlateTop+H));
@@ -262,23 +270,23 @@
         {
             const FBox2D R=RivalPlateRect(P);const FVector2D Pos=R.Min,Size=R.GetSize();
             const bool Alive=!bDuel||Duel.Alive(P);
-            const bool Target=IsMarkedTarget(P);
-            const bool Turn=bDuel&&Alive&&Duel.Active==P&&!Target;
+            const bool Target=IsMarkedTarget(P);const FString Label=TargetPlateLabel(P);const bool Side=!Target&&!Label.IsEmpty();
+            const bool Turn=bDuel&&Alive&&Duel.Active==P&&!Target&&!Side;
             const bool Aim=TableAiming()&&AimAllowed(P),AimFocus=Aim&&(Hover==P||PickedAim()==P);
             const bool Dim=TableAiming()&&!AimAllowed(P);
-            if(Target||AimFocus)
+            if(Target||Side||AimFocus)
                 for(int32 K=5;K>=1;--K)
                 {
-                    const FVector2D Grow(K*9.f,K*9.f);FLinearColor C=Target?Hex(TEXT("FF3B2E")):Hex(TEXT("FFCF6A"));C.A=.075f;
+                    const FVector2D Grow(K*9.f,K*9.f);FLinearColor C=Target?Hex(TEXT("FF3B2E")):Side?Hex(TEXT("FFC21A")):Hex(TEXT("FFCF6A"));C.A=.075f;
                     FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(Size+Grow*2,FSlateLayoutTransform(Pos-Grow)),&GlowBrush,ESlateDrawEffect::None,C);
                 }
-            const FSlateBrush* Brush=Target?&PlateTargetBrush:AimFocus?&PlateAimFocusBrush:Aim?&PlateAimBrush:Turn?&PlateTurnBrush:&PlateBrush;
+            const FSlateBrush* Brush=Target?&PlateTargetBrush:Side?&PlateSideBrush:AimFocus?&PlateAimFocusBrush:Aim?&PlateAimBrush:Turn?&PlateTurnBrush:&PlateBrush;
             FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(Size,FSlateLayoutTransform(Pos)),Brush,ESlateDrawEffect::None,Fill(*Brush,Dim?.6f:1.f));
             const float Fade=Dim?.5f:1.f;
             float Y=Pos.Y+24;
             auto Centered=[&](const FString& T,const FSlateFontInfo& F,FLinearColor C,float LineH)
             {const FVector2D S=Measure(T,F);C.A*=Fade;TextAt(G,E,L+2,T,F,FVector2D(R.GetCenter().X-S.X*.5f,Y+(LineH-S.Y)*.5f),C);Y+=LineH;};
-            if(Target){Centered(TEXT("OBJETIVO"),SpacedBarlow(34,700),Hex(TEXT("FF8A70")),34*1.25f);Y+=8;}
+            if(!Label.IsEmpty()){Centered(Label,SpacedBarlow(34,700),Target?Hex(TEXT("FF8A70")):Hex(TEXT("FFE07A")),34*1.25f);Y+=8;}
             Centered(Who(P),Pirata(67),Alive?Hex(TEXT("F3E6CF")):Hex(TEXT("C9B391")),67*1.05f);
             Y+=14;
             if(Alive)
@@ -320,45 +328,86 @@
         return FVector2D(C.X,Toward.Y>C.Y?R.Max.Y+6:R.Min.Y-6);
     }
     FVector2D PlateAnchorTop(int32 P) const {const FBox2D R=RivalPlateRect(P);return FVector2D(R.GetCenter().X,R.Min.Y);}
-    void DrawTargetArrow(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    // Miras de objetivo (16/12/2026, pedido del usuario): sustituyen a la flecha.
+    // Roja sobre el objetivo principal y amarilla sobre los secundarios (Bullseyes, Trick Shot...).
+    FVector2D TargetMarkCenter(int32 P) const
     {
-        const int32 Source=Duel.bSecondary?Duel.BiteChooser:Duel.Active,Target=Duel.Target;
-        if(!ShowTargetMarks()||!Duel.Valid(Source)||!Duel.Valid(Target)||Source==Target||!Duel.Alive(Target))return;
-        if(InspectSlot!=INDEX_NONE||bPauseMenu||bShowHelp)return;
-        const FVector2D Guess0=Source==0?LocalAnchor():PlateAnchorTop(Source),Guess1=Target==0?LocalAnchor():PlateAnchorTop(Target);
-        const FVector2D A=ArrowAnchor(Source,Guess1),B=ArrowAnchor(Target,Guess0);
-        const FVector2D D=B-A;
-        // Curva del concepto: sale hacia arriba y llega casi horizontal.
-        const FVector2D C1=A+FVector2D(.28f*D.X,.71f*D.Y),C2=B-FVector2D(.28f*D.X,.01f*D.Y);
-        auto Bez=[&](float T){const float U=1-T;return A*U*U*U+C1*3*U*U*T+C2*3*U*T*T+B*T*T*T;};
-        TArray<FVector2D> Curve;for(int32 I=0;I<=96;++I)Curve.Add(Bez(I/96.f));
-        const float Grow=FMath::Clamp(float(AnimationTime-AimChanged)/.3f,0.f,1.f);
-        const int32 Last=FMath::Max(1,FMath::RoundToInt(96*Grow));
-        TArray<FVector2D> Shown(Curve.GetData(),Last+1);
-        FLinearColor Soft=Hex(TEXT("FF4A32"),.16f);SignalLines(G,E,L,Shown,Soft,26);
-        // Trazos de 29 y huecos de 24, en movimiento hacia el objetivo.
-        const float Period=53.f,DashShift=FMath::Fmod(float(AnimationTime)*70.f,Period);
-        float Run=Period-DashShift;TArray<FVector2D> Dash;
-        auto Flush=[&](){if(Dash.Num()>1)SignalLines(G,E,L+1,Dash,Hex(TEXT("FF4A32")),10);Dash.Reset();};
-        for(int32 I=0;I<Last;++I)
+        if(P==0)return LocalAnchor();
+        const FRivalSeat S=RivalSeat(P);return FVector2D(S.CX,S.Top+.30f*S.Height);
+    }
+    // Tamaño del aro principal: el diseño "Mesa de juego · tu turno" usa r=70 en 1600 px (168 en 3840).
+    float TargetMarkRadius(int32 P) const {return P==0?PortraitRadius*.62f:168.f*RivalSeat(P).Scale;}
+    // Diseño de "Concepto visual / Main" (16/12/2026): principal roja con aro discontinuo dorado,
+    // cruces y esquinas doradas; secundaria amarilla al 75 % con aro discontinuo crema.
+    void DrawCrosshair(const FGeometry& G,FSlateWindowElementList& E,int32 L,FVector2D C,float R,bool bPrimary,float Age,float Alpha=1.f) const
+    {
+        const float In=FMath::Clamp(Age/.25f,0.f,1.f),Ease=1-FMath::Pow(1-In,3.f);
+        Alpha*=In;if(Alpha<=0)return;
+        // R es el aro de r=70 del diseño; todo lo demás se mide en esa escala (U = 1 px del diseño).
+        const float U=(bPrimary?R:R*.75f)/70.f*(1.25f-.25f*Ease);
+        const FLinearColor Main=bPrimary?Hex(TEXT("FF4A32")):Hex(TEXT("FFD23F")),GlowC=bPrimary?Hex(TEXT("FF3B2E")):Hex(TEXT("FFC21A"));
+        const FLinearColor Cream=Hex(TEXT("FFF1D6")),Brass=Hex(TEXT("E8B84A"));
+        auto A=[&](FLinearColor X,float K=1.f){X.A*=K*Alpha;return X;};
+        const float Spin=FMath::DegreesToRadians(45.f*(1-Ease));
+        auto Dir=[&](float Deg){const float Rad=FMath::DegreesToRadians(Deg)+Spin;return FVector2D(FMath::Cos(Rad),FMath::Sin(Rad));};
+        // Resplandor (drop-shadow de color) y contorno oscuro de 2 px para que se lea sobre cualquier figura.
+        for(int32 K=0;K<3;++K)SignalCircle(G,E,L,C,70*U,A(GlowC,.12f),(5+4.f*(3-K))*U);
+        auto Ring=[&](float Rad,FLinearColor Col,float W,int32 Layer){W*=.7f;SignalCircle(G,E,Layer,C,Rad*U,A(FLinearColor(0,0,0,1),.55f),(W+2.5f)*U);SignalCircle(G,E,Layer+1,C,Rad*U,Col,W*U);};
+        auto Tick=[&](float Deg,float R0,float R1,FLinearColor Col,float W,int32 Layer,bool bShadow=true)
         {
-            const FVector2D P0=Curve[I],P1=Curve[I+1];const float Len=(P1-P0).Size();
-            float T0=0;
-            while(T0<Len)
+            const FVector2D D=Dir(Deg);W*=.7f;
+            if(bShadow)SignalLines(G,E,Layer,{C+D*R0*U,C+D*R1*U},A(FLinearColor(0,0,0,1),.55f),(W+2.5f)*U);
+            SignalLines(G,E,Layer+1,{C+D*R0*U,C+D*R1*U},Col,W*U);
+        };
+        // Aro exterior discontinuo (7 de trazo, 9 de hueco en r=90), girando despacio.
+        {
+            const float Turn=FMath::Fmod(float(AnimationTime)*12.f,360.f);
+            const FLinearColor Dash=bPrimary?A(Brass,.9f):A(Cream,.7f);
+            for(int32 K=0;K<35;++K)
             {
-                const float Phase=FMath::Fmod(Run,Period);const bool On=Phase<29.f;
-                const float Left=On?29.f-Phase:Period-Phase;const float Piece=FMath::Min(Left,Len-T0);
-                const FVector2D Q0=P0+(P1-P0)*(T0/Len),Q1=P0+(P1-P0)*((T0+Piece)/Len);
-                if(On){if(Dash.IsEmpty())Dash.Add(Q0);Dash.Add(Q1);}else Flush();
-                T0+=Piece;Run+=Piece;
+                const float D0=Turn+K*(360.f/35.f);
+                const FVector2D P0=C+Dir(D0)*90*U,P1=C+Dir(D0+4.5f)*90*U;
+                SignalLines(G,E,L+3,{P0,P1},A(FLinearColor(0,0,0,1),.45f),3.f*U);
+                SignalLines(G,E,L+4,{P0,P1},Dash,1.6f*U);
             }
         }
-        Flush();
-        if(Grow>=1.f)
+        Ring(70,A(Main),bPrimary?5:6,L+1);
+        Ring(30,A(Main),bPrimary?2.5f:3,L+1);
+        for(int32 K=0;K<4;++K){Tick(K*90.f,46,98,A(Main),bPrimary?4:5,L+1);}
+        if(bPrimary)
         {
-            const FVector2D Dir=(B-Curve[93]).GetSafeNormal(),N(-Dir.Y,Dir.X);
-            SignalLines(G,E,L+1,{B-Dir*43+N*29,B,B-Dir*43-N*29},Hex(TEXT("FF4A32")),10);
+            for(int32 K=0;K<4;++K)Tick(K*90.f,8,16,A(Cream),2,L+3,false);
+            // Esquinas doradas en las diagonales, apuntando hacia dentro.
+            for(int32 K=0;K<4;++K)
+            {
+                const FVector2D D=Dir(45.f+K*90.f),N(-D.Y,D.X);const FVector2D Tip=C+D*86*U,Base=C+D*96*U;
+                SignalLines(G,E,L+3,{Tip,Base+N*5*U,Base-N*5*U,Tip},A(Brass),3.5f*U);
+            }
         }
+        SignalCircle(G,E,L+4,C,(bPrimary?2.f:2.3f)*U,A(Cream),(bPrimary?3.5f:4.f)*U);
+    }
+    // Objetivo principal: el mismo que marca la placa roja. Secundarios: el resto de objetivos de la bala.
+    int32 MainMarkedTarget() const
+    {
+        const int32 Source=Duel.bSecondary?Duel.BiteChooser:Duel.Active;
+        if(!ShowTargetMarks()||!Duel.Valid(Duel.Target)||!Duel.Alive(Duel.Target)||!Duel.Valid(Source)||Source==Duel.Target)return INDEX_NONE;
+        return Duel.Target;
+    }
+    TArray<int32> SideMarkedTargets() const
+    {
+        TArray<int32> Out;if(!ShowTargetMarks())return Out;
+        const int32 Main=MainMarkedTarget();
+        if(Duel.Valid(Duel.Primary)&&Duel.Primary!=Main&&Duel.Alive(Duel.Primary))Out.Add(Duel.Primary);
+        for(int32 P:Duel.Targets)if(P!=Main&&Duel.Valid(P)&&Duel.Alive(P))Out.AddUnique(P);
+        return Out;
+    }
+    int32 SideTargetNumber(int32 P) const {const int32 I=SideMarkedTargets().IndexOfByKey(P);return I==INDEX_NONE?0:I+2;}
+    void DrawTargetArrow(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    {
+        if(!ShowTargetMarks()||InspectSlot!=INDEX_NONE||bPauseMenu||bShowHelp)return;
+        const int32 Main=MainMarkedTarget();const float Age=float(AnimationTime-AimChanged);
+        for(int32 P:SideMarkedTargets())DrawCrosshair(G,E,L,TargetMarkCenter(P),TargetMarkRadius(P),false,Age);
+        if(Main!=INDEX_NONE)DrawCrosshair(G,E,L+5,TargetMarkCenter(Main),TargetMarkRadius(Main),true,Age);
     }
     // Zona de clic de cada rival: figura sobre el borde de la mesa y su placa.
     int32 RivalAt(FVector2D P) const

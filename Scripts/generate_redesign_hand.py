@@ -14,6 +14,12 @@ FONTS = os.path.join(ROOT, 'Content', 'HookOrCrook', 'Fonts')
 OUT_HAND = os.path.join(ROOT, 'SourceArt', 'Redesign', 'Hand')
 OUT_UI = os.path.join(ROOT, 'SourceArt', 'Redesign', 'UI')
 CHARS = os.path.join(ROOT, 'SourceArt', 'Redesign', 'Characters')
+ICONS = os.path.join(ROOT, 'SourceArt', 'Redesign', 'Icons', '512')
+# Iconos en la línea del tipo (pedido del usuario, 18/12/2026): el del tipo delante del rótulo y, en las cartas
+# que defienden de una bala, cómo lo hacen (bloquear, esquivar o redirigir) al final.
+TYPE_ICON = {'A': 'Type_Attack', 'D': 'Type_Defense', 'Q': 'Type_Quick', 'AD': 'Type_AttackDefense'}
+DEFENSE_ICON = {'Overcharge': 'Def_Evade', 'Steel Shield Marshal': 'Def_Block', 'Switcheroo': 'Def_Redirect',
+                'Return to Sender': 'Def_Redirect'}
 
 # Mismo orden que ActionCardInfo.h (tipo = Id / 4).
 CARDS = [
@@ -77,6 +83,17 @@ def spaced_width(draw, text, fnt, spacing):
     return sum(draw.textlength(ch, font=fnt) for ch in text) + spacing * max(0, len(text) - 1)
 
 
+def icon(name, px, color):
+    """Icono de SourceArt/Redesign/Icons (silueta blanca) recortado a su contenido, de px de alto y teñido."""
+    img = Image.open(os.path.join(ICONS, 'T_Icon_%s.png' % name)).convert('RGBA')
+    a = img.getchannel('A')
+    a = a.crop(a.getbbox())
+    a = a.resize((max(1, int(round(a.width * px / a.height))), int(px)), Image.LANCZOS)
+    out = Image.new('RGBA', a.size, color + (0,))
+    out.putalpha(a)
+    return out
+
+
 def edge_fill(kind, size):
     """Relleno del borde: un color por tipo; las cartas de ataque y defensa van de rojo a turquesa."""
     if kind != 'AD':
@@ -133,12 +150,22 @@ def card(index, variant):
         y += line_h
     y += 4 * 2.4 * S
     tracking = 1.5 * 2.4 * S
+    # Iconos a la altura de las mayúsculas del rótulo (Barlow Condensed: de 0,22 a 0,92 del cuerpo, más o menos).
+    icon_px = type_px * 0.95
+    icon_y = int(y + type_px * 0.57 - icon_px / 2)
+    cream = (0xE8, 0xD6, 0xB8)
+    ti = icon(TYPE_ICON[kind], icon_px, cream if kind == 'AD' else TEXT[kind])
+    canvas.alpha_composite(ti, (int(pad), icon_y))
+    x0 = pad + ti.width + 10 * S
     if kind == 'AD':
-        x = spaced(d, (pad, y), 'ATAQUE', ftype, TEXT['A'], tracking)
-        x = spaced(d, (x + tracking, y), '·', ftype, (0xE8, 0xD6, 0xB8), tracking)
-        spaced(d, (x + tracking, y), 'DEFENSA', ftype, TEXT['D'], tracking)
+        x = spaced(d, (x0, y), 'ATAQUE', ftype, TEXT['A'], tracking)
+        x = spaced(d, (x + tracking, y), '·', ftype, cream, tracking)
+        x = spaced(d, (x + tracking, y), 'DEFENSA', ftype, TEXT['D'], tracking)
     else:
-        spaced(d, (pad, y), LABEL[kind], ftype, TEXT[kind], tracking)
+        x = spaced(d, (x0, y), LABEL[kind], ftype, TEXT[kind], tracking)
+    if name in DEFENSE_ICON:
+        di = icon(DEFENSE_ICON[name], icon_px, TEXT['D'])
+        canvas.alpha_composite(di, (int(x + 12 * S), icon_y))
 
     out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     border = edge_fill(kind, (W, H)).convert('RGBA')

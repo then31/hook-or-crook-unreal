@@ -1,3 +1,11 @@
+    // FString::ToUpper solo cambia ASCII: "Daño" salía "DAñO". Esta versión pasa también las letras del español.
+    static FString UpperEs(const FString& In)
+    {
+        FString S=In.ToUpper();
+        static const TCHAR* Pairs[][2]={{TEXT("á"),TEXT("Á")},{TEXT("é"),TEXT("É")},{TEXT("í"),TEXT("Í")},{TEXT("ó"),TEXT("Ó")},{TEXT("ú"),TEXT("Ú")},{TEXT("ü"),TEXT("Ü")},{TEXT("ñ"),TEXT("Ñ")}};
+        for(const auto& P:Pairs)S.ReplaceInline(P[0],P[1],ESearchCase::CaseSensitive);
+        return S;
+    }
     FLinearColor SignalGold() const {return FLinearColor(1,.68f,.16f,1);}
     void SignalText(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FString& T,FVector2D P,int32 Size,FLinearColor Color) const
     {auto Font=FCoreStyle::GetDefaultFontStyle("Regular",Size);const FVector2D S=FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(T,Font);FSlateDrawElement::MakeText(E,L,G.ToPaintGeometry(S,FSlateLayoutTransform(P-S*.5f)),T,Font,ESlateDrawEffect::None,Color);}
@@ -8,6 +16,9 @@
     // Geometric symbols remain readable without a symbol font or color alone.
     void SignalIcon(const FGeometry& G,FSlateWindowElementList& E,int32 L,FVector2D C,int32 Kind,FLinearColor Color,float R=24) const
     {
+        // Icono dibujado (SourceArt/Redesign/Icons) teñido del color pedido; el contenido ocupa ~85 % del lienzo.
+        if(IconBrushes.IsValidIndex(Kind)&&IconBrushes[Kind].GetResourceObject())
+        {const float S=R*2.5f;FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(S,S),FSlateLayoutTransform(C-FVector2D(S,S)*.5f)),&IconBrushes[Kind],ESlateDrawEffect::None,Color);return;}
         if(Kind==0){SignalCircle(G,E,L,C,R*.65f,Color);for(int32 I=0;I<4;++I){FVector2D V(FMath::Cos(I*PI/2),FMath::Sin(I*PI/2));SignalLines(G,E,L,{C+V*R*.8f,C+V*R*1.3f},Color);}}
         if(Kind==1){for(int32 I=0;I<3;++I){FVector2D V(FMath::Cos(I*PI/3),FMath::Sin(I*PI/3));SignalLines(G,E,L,{C-V*R,C+V*R},Color);}SignalCircle(G,E,L,C,R*.45f,Color,3);}
         if(Kind==2){SignalLines(G,E,L,{C+FVector2D(-R,-R),C+FVector2D(R,-R),C+FVector2D(R,0),C+FVector2D(0,R),C+FVector2D(-R,0),C+FVector2D(-R,-R)},Color);}

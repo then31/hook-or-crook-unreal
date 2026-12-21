@@ -3,6 +3,7 @@
 #include "HookCardActor.h"
 #include "HookRevealBurst.h"
 #include "HookIllustratedBulletFX.h"
+#include "HookBulletRevealFX.h"
 #include "HookTableSignals.h"
 
 #include "UObject/ConstructorHelpers.h"
@@ -249,6 +250,7 @@ void AHookTableController::EndPlay(const EEndPlayReason::Type Reason)
     GetWorldTimerManager().ClearTimer(ShuffleTimer);
     if(IsValid(ActiveRevealFX))ActiveRevealFX->Destroy();
     if(IsValid(ActiveIllustration))ActiveIllustration->Destroy();
+    if(IsValid(ActiveBulletFX))ActiveBulletFX->Destroy();
     if(IsValid(TableSignals))TableSignals->Destroy();
     TableUI.Reset();
     Super::EndPlay(Reason);
@@ -445,9 +447,14 @@ bool AHookTableController::RevealBullet()
                     ActiveIllustration=GetWorld()->SpawnActor<AHookIllustratedBulletFX>(RevealedBullet->GetActorLocation()+FVector(0,0,5),RevealedBullet->GetActorRotation());
                     UE_LOG(LogTemp,Display,TEXT("HOC_ILLUSTRATED_EXPLOSION_STARTED duration=1.45"));
                 }
-                else ActiveRevealFX=GetWorld()->SpawnActor<AHookRevealBurst>(
-                    RevealedBullet->GetActorLocation()+FVector(0,0,120),FRotator::ZeroRotator);
-                if(CurrentBulletType()!=2)UE_LOG(LogTemp,Display,TEXT("HOC_REVEAL_BURST_STARTED rays=30 duration=0.9"));
+                else
+                {
+                    // Cada bala tiene su propia animación en la mesa (16/12/2026); no retiene el turno.
+                    if(IsValid(ActiveBulletFX))ActiveBulletFX->Destroy();
+                    ActiveBulletFX=GetWorld()->SpawnActor<AHookBulletRevealFX>(RevealedBullet->GetActorLocation()+FVector(0,0,5),RevealedBullet->GetActorRotation());
+                    if(IsValid(ActiveBulletFX))ActiveBulletFX->Setup(CurrentBulletType());
+                    UE_LOG(LogTemp,Display,TEXT("HOC_BULLET_FX_STARTED type=%d duration=%.2f"),CurrentBulletType(),AHookBulletRevealFX::Duration);
+                }
             }
             UE_LOG(LogTemp,Display,TEXT("HOC_BULLET_REVEALED physical=%d type=%d remaining=%d"),BulletDeck.Current,FHookBulletDeckState::TypeOf(BulletDeck.Current),BulletDeck.DrawPile.Num());
         }));
@@ -495,7 +502,8 @@ void AHookTableController::ResetMatchPresentation()
     GetWorldTimerManager().ClearTimer(RestockTimer);GetWorldTimerManager().ClearTimer(ShuffleTimer);
     if(IsValid(ActiveRevealFX))ActiveRevealFX->Destroy();
     if(IsValid(ActiveIllustration))ActiveIllustration->Destroy();
-    ActiveRevealFX=nullptr;
+    if(IsValid(ActiveBulletFX))ActiveBulletFX->Destroy();
+    ActiveRevealFX=nullptr;ActiveBulletFX=nullptr;
     if(IsValid(TableSignals))TableSignals->Destroy();
     TableSignals=nullptr;
     ResetPhysicalCards();ActionDiscardIds.Reset();

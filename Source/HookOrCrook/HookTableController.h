@@ -7,6 +7,7 @@
 
 class AHookRevealBurst;
 class AHookIllustratedBulletFX;
+class AHookBulletRevealFX;
 class AHookTableSignals;
 
 class UTexture2D;
@@ -78,6 +79,7 @@ private:
 
     UPROPERTY() TObjectPtr<AHookRevealBurst> ActiveRevealFX;
     UPROPERTY() TObjectPtr<AHookIllustratedBulletFX> ActiveIllustration;
+    UPROPERTY() TObjectPtr<AHookBulletRevealFX> ActiveBulletFX;
     UPROPERTY() TObjectPtr<AHookTableSignals> TableSignals;
     FHookBulletDeckState BulletDeck;
     UPROPERTY() TObjectPtr<AActor> BulletDeckVisual;
