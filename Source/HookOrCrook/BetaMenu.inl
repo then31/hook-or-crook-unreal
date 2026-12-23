@@ -128,6 +128,12 @@
     static FLinearColor UiBody(){return Hex(TEXT("E8D6B8"));}
     static FLinearColor UiMuted(){return Hex(TEXT("A8916E"));}
     static FLinearColor UiGold(){return Hex(TEXT("E8B84A"));}
+    // Las ventanas de descartes y de elegir carta se dibujan en 3840×2160 y se encogen para terminar encima de tu mano.
+    static constexpr float ModalScale=.92f;
+    static FVector2D ModalOffset(){return FVector2D(1920.f*(1.f-ModalScale),1708.f-1980.f*ModalScale);}
+    static FGeometry ModalGeometry(const FGeometry& G){return G.MakeChild(FVector2D(3840,2160),FSlateLayoutTransform(ModalScale,ModalOffset()));}
+    static FVector2D ModalPoint(FVector2D P){return (P-ModalOffset())/ModalScale;}
+    static FBox2D ModalBox(){return FBox2D(ModalOffset()+FVector2D(520,180)*ModalScale,ModalOffset()+FVector2D(3320,1980)*ModalScale);}
     void DrawModalFrame(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FBox2D& R,float Dim=.82f) const
     {
         FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(),FCoreStyle::Get().GetBrush("WhiteBrush"),ESlateDrawEffect::None,Hex(TEXT("0A0503"),Dim));

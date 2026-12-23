@@ -59,7 +59,7 @@
     bool SpectatorPhase() const {return bDuel&&MenuScreen==0&&InDefenseFlow()&&Duel.Target!=LocalPlayer;}
     bool SpectatorWanted() const
     {
-        return DuelCamera!=1&&SpectatorPhase()&&!FHookUiAdvancePolicy::PendingMiss(Duel)&&!TableAiming()&&!HandChoosing()&&!HasActionChoice()
+        return DuelCamera!=1&&SpectatorPhase()&&!FHookUiAdvancePolicy::PendingMiss(Duel)&&!TableAiming()&&(DuelHandChoosing()||(!HandChoosing()&&!HasActionChoice()))
             &&InspectSlot==INDEX_NONE&&Controller.IsValid()&&!Controller->IsBulletRevealing()&&!RevealCovering();
     }
     // Entre dos objetivos de la misma bala el duelo no se cierra: un instante sin fase de defensa no lo baja.
@@ -116,7 +116,7 @@
         else SpectatorAlpha=FMath::Clamp(SpectatorAlpha+(Keep?1.f:-1.f)*Delta/.3f,0.f,1.f);
         SpectatorFigureAge+=Delta;
         // Mirando un duelo solo se levantan las cartas que puedes jugar (si no, el avance asistido esperaría una lectura).
-        if(SpectatorShown()&&!CardPlayable(Hovered))Hovered=INDEX_NONE;
+        if(SpectatorShown()&&IsLocalDecision()&&!CardPlayable(Hovered))Hovered=INDEX_NONE;
     }
     int32 SpectatorShownDefender() const {return Duel.Valid(Duel.Target)&&Duel.Target!=LocalPlayer&&InDefenseFlow()?Duel.Target:SpectatorDefender;}
 
@@ -183,6 +183,7 @@
         FString Text;int32 Card=INDEX_NONE;bool bDots=false;
         const bool Window=Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::ActionChoice;
         if(DuelPicking())Text=TEXT("Toca la carta que quieres cancelar · Esc para volver");
+        else if(HandChoosing())Text=FHookHandSelectionPolicy::Optional(Duel)?TEXT("Elige qué descartar, si quieres"):TEXT("Elige qué descartar");
         else if(Window&&!Duel.Stack.IsEmpty())
         {
             const auto& A=Duel.Stack.Last();Card=A.Card;

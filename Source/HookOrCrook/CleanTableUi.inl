@@ -25,7 +25,7 @@
         if(Button!=EKeys::LeftMouseButton)return;
         if(OverPrimary(P)){ConfirmHandChoice();return;}
         if(OverSecondary(P)){HandSelection.Reset();return;}
-        ToggleHandChoice(Controller->PickPhysicalCard(Screen));
+        ToggleHandChoice(DuelHandShown()?MomentCardAt(P):Controller->PickPhysicalCard(Screen));
     }
     void FocusHandChoice(int32 Direction)
     {
@@ -36,20 +36,25 @@
     }
     void DrawInlineHandChoice(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
-        const auto Gold=SignalGold();const int32 Max=FHookHandSelectionPolicy::Maximum(Duel,LocalPlayer);
+        const int32 Max=FHookHandSelectionPolicy::Maximum(Duel,LocalPlayer);
         const bool Optional=FHookHandSelectionPolicy::Optional(Duel);
         // Rediseño v1, etapa 4: la elección en la mano usa el mismo panel de acción.
         const FString Ask=Optional?FString::Printf(TEXT("Puedes descartar hasta %d %s"),Max,Max==1?TEXT("carta"):TEXT("cartas")):FString::Printf(TEXT("Elige %d %s de tu mano"),Max,Max==1?TEXT("carta"):TEXT("cartas"));
         const bool Ready=HandChoiceReady()&&!Busy();
         DrawActionPanel(G,E,L,PhaseTitle(),FString::Printf(TEXT("%s · %d de %d"),*Ask,HandSelection.Num(),Max),Optional&&HandSelection.IsEmpty()?TEXT("Continuar sin descartar"):TEXT("Confirmar descarte"),Ready,TEXT("Limpiar selección"),!HandSelection.IsEmpty());
+        if(HandTop<=0)DrawHandBadges(G,E,L+2);
+    }
+    void DrawHandBadges(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    {
+        const auto Gold=SignalGold();
         for(int32 I=0;I<State.Hand.Num();++I)
         {
             const int32 Selected=HandSelection.IndexOfByKey(State.Hand[I]);if(Selected==INDEX_NONE)continue;
             const auto Pose=FHookHandFanLayout::Get(I,LayoutCount(),CardLift(State.Hand[I]));
             const FVector2D N(FMath::Sin(Pose.Angle),-FMath::Cos(Pose.Angle));
             const FVector2D C=Pose.Center+N*(Pose.Size.Y*.5f-32);
-            FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(66,66),FSlateLayoutTransform(C-FVector2D(33,33))),&OpponentCircle,ESlateDrawEffect::None,Gold);
-            SignalText(G,E,L+3,FString::FromInt(Selected+1),C,32,FLinearColor(.015f,.015f,.018f,1));
+            FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(66,66),FSlateLayoutTransform(C-FVector2D(33,33))),&OpponentCircle,ESlateDrawEffect::None,Gold);
+            SignalText(G,E,L+1,FString::FromInt(Selected+1),C,32,FLinearColor(.015f,.015f,.018f,1));
         }
     }
     void DrawPersonalZone(const FGeometry& G,FSlateWindowElementList& E,int32 L) const

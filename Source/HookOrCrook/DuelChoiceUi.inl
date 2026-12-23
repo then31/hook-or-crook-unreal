@@ -46,12 +46,13 @@
             if(P.X>=Q.X&&P.X<=Q.X+360&&P.Y>=Q.Y&&P.Y<=Q.Y+535){ChoiceSelected=Duel.ChoiceOptions[Index];return;}
         }
     }
-    void DrawActionChoice(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    void DrawActionChoice(const FGeometry& Screen,FSlateWindowElementList& E,int32 L) const
     {
         // Estilo de las pantallas principales (16/12/2026): panel del saloon, Pirata/Barlow, botón pólvora y secundarios.
-        // Las zonas de clic no cambian (ActionChoiceClick).
+        // Las zonas de clic (ActionChoiceClick) van en las medidas de la ventana: ver ModalPoint.
         const FLinearColor Gold=UiGold();
-        DrawModalFrame(G,E,L,FBox2D(FVector2D(520,180),FVector2D(3320,1980)));
+        DrawModalFrame(Screen,E,L,ModalBox());
+        const FGeometry G=ModalGeometry(Screen);const FVector2D Mouse=ModalPoint(AimMouse);
         FString CardName,Instruction;
         if(Duel.ChoiceTitle.Split(TEXT(" · "),&CardName,&Instruction))
         {
@@ -61,13 +62,13 @@
         else Instruction=Duel.ChoiceTitle;
         TextWrapped(G,E,L+3,Instruction,Pirata(84),FVector2D(640,282),2200,92,UiCream());
         TextAt(G,E,L+3,ChoiceIsPlayer()?TEXT("Selecciona un jugador y confirma"):TEXT("Selecciona para ver los detalles · confirma para elegir"),Barlow(36,500),FVector2D(640,404),UiMuted());
-        if(Duel.CanCancelChoice()){const FBox2D C(FVector2D(2930,236),FVector2D(3220,330));DrawSecondaryButton(G,E,L+2,C,TEXT("Cancelar · Esc"),C.IsInside(AimMouse),38.f);}
+        if(Duel.CanCancelChoice()){const FBox2D C(FVector2D(2930,236),FVector2D(3220,330));DrawSecondaryButton(G,E,L+2,C,TEXT("Cancelar · Esc"),C.IsInside(Mouse),38.f);}
         const bool Bullet=Duel.Choice==FHookLocalDuel::EChoice::PeekBullet;
         for(int32 Cell=0;Cell<8;++Cell)
         {
             const int32 Index=ChoicePage*8+Cell;if(!Duel.ChoiceOptions.IsValidIndex(Index))break;
             const int32 Value=Duel.ChoiceOptions[Index];const FVector2D Q(640+(Cell%4)*390,500+(Cell/4)*570);
-            const FBox2D Tile(Q,Q+FVector2D(360,535));const bool Picked=Value==ChoiceSelected,Over=Tile.IsInside(AimMouse);
+            const FBox2D Tile(Q,Q+FVector2D(360,535));const bool Picked=Value==ChoiceSelected,Over=Tile.IsInside(Mouse);
             const FSlateBrush& TB=Picked||Over?MenuSecondaryHoverBrush:MenuSecondaryBrush;
             FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(Tile.GetSize(),FSlateLayoutTransform(Q)),&TB,ESlateDrawEffect::None,Picked?Hex(TEXT("3A2210")):Fill(TB));
             if(ChoiceIsPoison())SignalIcon(G,E,L+3,Q+FVector2D(180,210),Value==0?3:4,Gold,65);
@@ -100,13 +101,13 @@
         else TextWrapped(G,E,L+3,TEXT("Elige una opción para ver su información."),Barlow(40,500),FVector2D(2390,790),800,52,UiMuted());
         const bool Enabled=!Busy()&&(ChoiceSelected!=INDEX_NONE||Duel.Choice==FHookLocalDuel::EChoice::ViewHand);
         const FBox2D Confirm(FVector2D(2420,1740),FVector2D(3100,1870));
-        DrawPowderButton(G,E,L+2,Confirm,Duel.Choice==FHookLocalDuel::EChoice::ViewHand?TEXT("Terminar de revisar"):TEXT("Confirmar"),Enabled&&Confirm.IsInside(AimMouse),Enabled?1.f:.4f,64.f);
-        if(Duel.ChoiceOptional){const FBox2D R(FVector2D(1570,1740),FVector2D(2260,1870));DrawSecondaryButton(G,E,L+2,R,TEXT("Continuar sin elegir más"),R.IsInside(AimMouse),40.f);}
+        DrawPowderButton(G,E,L+2,Confirm,Duel.Choice==FHookLocalDuel::EChoice::ViewHand?TEXT("Terminar de revisar"):TEXT("Confirmar"),Enabled&&Confirm.IsInside(Mouse),Enabled?1.f:.4f,64.f);
+        if(Duel.ChoiceOptional){const FBox2D R(FVector2D(1570,1740),FVector2D(2260,1870));DrawSecondaryButton(G,E,L+2,R,TEXT("Continuar sin elegir más"),R.IsInside(Mouse),40.f);}
         if(ChoiceMaxPage()>0)
         {
             const FBox2D Prev(FVector2D(700,1740),FVector2D(1050,1870)),Next(FVector2D(1120,1740),FVector2D(1470,1870));
-            DrawSecondaryButton(G,E,L+2,Prev,TEXT("Anterior"),Prev.IsInside(AimMouse),40.f,ChoicePage>0);
-            DrawSecondaryButton(G,E,L+2,Next,TEXT("Siguiente"),Next.IsInside(AimMouse),40.f,ChoicePage<ChoiceMaxPage());
+            DrawSecondaryButton(G,E,L+2,Prev,TEXT("Anterior"),Prev.IsInside(Mouse),40.f,ChoicePage>0);
+            DrawSecondaryButton(G,E,L+2,Next,TEXT("Siguiente"),Next.IsInside(Mouse),40.f,ChoicePage<ChoiceMaxPage());
         }
         TextAt(G,E,L+3,FString::Printf(TEXT("Página %d de %d"),ChoicePage+1,ChoiceMaxPage()+1),Barlow(30,500),FVector2D(640,1900),UiMuted());
     }

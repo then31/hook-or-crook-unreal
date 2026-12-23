@@ -21,7 +21,7 @@
     bool BlastHolding() const {return bDuel&&BlastAge()<1.6f;}
     void SyncDuel()
     {
-        ObserveVisualChanges();ObservePolish();ObserveStack();AutoAdvanceWait=0;
+        ObserveVisualChanges();ObservePolish();ObserveStack();ObserveTurn();AutoAdvanceWait=0;
         if(Duel.BulletRevision!=BulletSeenRevision){BulletSeenRevision=Duel.BulletRevision;Controller->RefreshBulletRulesPresentation();}
         if(Duel.Phase==EHookDuelPhase::ActionChoice||Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::Finished){State.Cancel();InspectSlot=INDEX_NONE;}
         ChoicePage=0;ChoiceSelected=INDEX_NONE;AimSelected=INDEX_NONE;HandSelection.Reset();
@@ -65,7 +65,7 @@
         UE_LOG(LogTemp,Display,TEXT("HOC_MATCH seed=%d players=%d difficulty=%d rules=v0.5-simulation-port-20261005"),Seed,BotCount+1,BotDifficulty);
         Duel=FHookLocalDuel(Seed,BotCount+1,BotDifficulty);Duel.Bullets=&Controller->GetBulletRulesState();BulletSeenRevision=0;MenuScreen=0;bDuel=true;ResetFalls();bVictoryLog=false;bDuelPendingShot=false;bDuelRecycling=false;DuelSeenRecycle=0;InspectSlot=INDEX_NONE;
         for(int32 P=0;P<6;++P){PreviousWounds[P]=WoundDelta[P]=0;WoundChanged[P]=-100;PreviousNoTarget[P]=false;NoTargetLost[P]=-100;}PreviousTarget=INDEX_NONE;AimChanged=-100;LastVisualTurn=INDEX_NONE;DieFxTime=-100;for(int32 P=0;P<6;++P){PreviousStateBits[P]=0;StateFxTime[P]=-100;}
-        FeedOffset=FeedSeen=0;bFeedExpanded=false;FeedSlide=0;bLogHidden=true;ResetStackView();TableRow.Reset();BlastSeen=0;BlastAt=-100;bEndRequested=false;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();ResetSounds();ResetDuelView();
+        FeedOffset=FeedSeen=0;bFeedExpanded=false;FeedSlide=0;bLogHidden=true;ResetStackView();TableRow.Reset();ResetRecap();BlastSeen=0;BlastAt=-100;bEndRequested=false;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();ResetSounds();ResetDuelView();
     }
     void ExitDuel()
     {
@@ -179,6 +179,10 @@
         }
         if(bDuel)DrawCompactDecision(G,E,L+1);
         if(bDuel)DrawLastPlayedTarget(G,E,L+1);
+    }
+    // Instrucción y botones de la derecha; aparte para que no se muevan cuando la cámara se acerca al duelo.
+    void DrawMainAction(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    {
         if(HandChoosing())return;
         if(HasCardPanel()||(HasActionChoice()&&!ChoiceIsPlayer()))return;
         // Rediseño v1, etapa 4: panel de acción con fase, instrucción, botón principal y secundario.

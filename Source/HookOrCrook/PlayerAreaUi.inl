@@ -51,7 +51,7 @@
     // Rediseño v1 (verificación): nada tapa a los rivales. El historial va en la columna izquierda,
     // entre la cabecera del turno y tu retrato; el detalle de carta y la pila, en la franja derecha bajo las placas.
     FBox2D FeedRect() const {return FBox2D(FVector2D(FeedX(),FeedTop),FVector2D(FeedX()+FeedW,FeedBottom));}
-    static constexpr float BandLeft=2976.f,BandRight=3776.f,BandBottom=1888.f;
+    static constexpr float BandLeft=2976.f,BandRight=3776.f,BandBottom=1888.f,ChoiceBandBottom=1756.f;
     float RightBandTop() const
     {
         float Top=1180.f;
@@ -191,7 +191,7 @@
         const FSlateBrush& Brush=!bPrimary?PrimaryOffBrush:Hover?PrimaryHoverBrush:PrimaryBrush;
         if(Brush.GetResourceObject())FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(768,P.GetSize().Y*187.f/173.f),FSlateLayoutTransform(P.Min)),&Brush,ESlateDrawEffect::None,FLinearColor::White);
         else FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(P.GetSize(),FSlateLayoutTransform(P.Min)),&PanelFill,ESlateDrawEffect::None,bPrimary?Hex(TEXT("B8301F")):Hex(TEXT("2E1A12")));
-        float Px=82;FSlateFontInfo PF=Pirata(Px);while(Px>50&&Measure(Primary,PF).X>Width-70){Px-=3;PF=Pirata(Px);}
+        float Px=82;FSlateFontInfo PF=Pirata(Px);while(Px>50&&Measure(Primary,PF).X>Width-150){Px-=3;PF=Pirata(Px);}
         const FVector2D PS=Measure(Primary,PF);
         TextAt(G,E,L+1,Primary,PF,P.GetCenter()-PS*.5f+FVector2D(0,-4),bPrimary?Hex(TEXT("FFF4DE")):Hex(TEXT("8A7560")));
         if(Secondary.IsEmpty())return;
@@ -257,12 +257,25 @@
     }
     // Detalle de la carta (al pasar el cursor o al seleccionarla), en la franja derecha bajo las placas de los rivales.
     // Con la carta seleccionada, la franja tapa la instrucción del panel: el estado ("Lista para jugar." o el motivo) va al pie.
-    void DrawCardDetail(const FGeometry& G,FSlateWindowElementList& E,int32 L,int32 CardId,const FString& Footer=FString(),bool bFooterOk=true,const FBox2D* At=nullptr) const
+    FSlateRoundedBoxBrush FootOkBrush{Hex(TEXT("3A2410"),.96f),12.f,Hex(TEXT("8A6A3E")),2.f},FootNoBrush{Hex(TEXT("2E0E0A"),.96f),12.f,Hex(TEXT("8E2A1C")),2.f};
+    void DrawCardDetail(const FGeometry& G,FSlateWindowElementList& E,int32 L,int32 CardId,const FString& Footer=FString(),bool bFooterOk=true,const FBox2D* At=nullptr,const FString& Head=FString()) const
     {
         const FBox2D Band=At?*At:RightBandRect();const FVector2D Pos=Band.Min,Size=Band.GetSize();
         FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(Size,FSlateLayoutTransform(Pos)),&DetailBrush,ESlateDrawEffect::None,Fill(DetailBrush));
         const int32 Type=FMath::Clamp(CardId/4,0,16);const auto& Info=FHookActionCardInfo::ForId(CardId);
-        const float ArtH=FMath::Min(495.f,Size.Y-56),ArtW=ArtH*350.f/495.f;
+        // Pie a todo el ancho: qué pasaría, por qué no se puede o el estado de la carta.
+        const FSlateFontInfo FootFont=Barlow(36,600);
+        TArray<FString> Foot=Footer.IsEmpty()?TArray<FString>():WrapWords(Footer,FootFont,Size.X-84);if(Foot.Num()>3)Foot.SetNum(3);
+        const float FootH=Foot.IsEmpty()?0.f:Foot.Num()*44+32+(Head.IsEmpty()?0:42);
+        if(FootH>0)
+        {
+            const FVector2D FS(Size.X-28,FootH),FP(Pos.X+14,Pos.Y+Size.Y-14-FootH);
+            FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FS,FSlateLayoutTransform(FP)),bFooterOk?&FootOkBrush:&FootNoBrush,ESlateDrawEffect::None,Fill(bFooterOk?FootOkBrush:FootNoBrush));
+            float FY=FP.Y+14;
+            if(!Head.IsEmpty()){TextAt(G,E,L+2,Head,SpacedBarlow(28,700),FVector2D(FP.X+28,FY),bFooterOk?Hex(TEXT("E8B84A")):Hex(TEXT("FF7A5C")));FY+=42;}
+            for(const FString& Line:Foot){TextAt(G,E,L+2,Line,FootFont,FVector2D(FP.X+28,FY),Hex(TEXT("FFF4DE")));FY+=44;}
+        }
+        const float ArtH=FMath::Min(495.f,Size.Y-56-(FootH>0?FootH+4:0.f)),ArtW=ArtH*350.f/495.f;
         if(HandBrushes.IsValidIndex(Type)&&HandBrushes[Type].GetResourceObject())
             FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(ArtW,ArtH),FSlateLayoutTransform(Pos+FVector2D(28,28))),&HandBrushes[Type],ESlateDrawEffect::None,FLinearColor::White);
         const float X=Pos.X+28+ArtW+30,Width=Pos.X+Size.X-28-X;float Y=Pos.Y+28;
@@ -271,10 +284,7 @@
         const FString Timing=Quick?TEXT("RÁPIDA"):Both?TEXT("ATAQUE · DEFENSA"):Defense?TEXT("DEFENSA"):TEXT("ATAQUE");
         const FLinearColor TypeColor=Quick?Hex(TEXT("E8B84A")):Defense?Hex(TEXT("4FB8C9")):Hex(TEXT("E0563F"));
         TextAt(G,E,L+1,Timing,SpacedBarlow(30,700),FVector2D(X,Y+2),TypeColor);Y+=52;
-        const FSlateFontInfo Body=Barlow(33,500),FootFont=Barlow(34,600);
-        TArray<FString> Foot=Footer.IsEmpty()?TArray<FString>():WrapWords(Footer,FootFont,Width);if(Foot.Num()>2)Foot.SetNum(2);
-        const float Bottom=Pos.Y+Size.Y-28-Foot.Num()*42-(Foot.IsEmpty()?0:14);
+        const FSlateFontInfo Body=Barlow(33,500);
+        const float Bottom=Pos.Y+Size.Y-28-FootH;
         for(const FString& Line:WrapWords(Info.Effect,Body,Width)){if(Y+40>Bottom)break;TextAt(G,E,L+1,Line,Body,FVector2D(X,Y),Hex(TEXT("E8D6B8")));Y+=40;}
-        float FY=Pos.Y+Size.Y-28-Foot.Num()*42;
-        for(const FString& Line:Foot){TextAt(G,E,L+1,Line,FootFont,FVector2D(X,FY),bFooterOk?Hex(TEXT("F3E6CF")):Hex(TEXT("E0563F")));FY+=42;}
     }

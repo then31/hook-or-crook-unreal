@@ -1,7 +1,7 @@
     // Rediseño v1, etapa 5: momentos de cámara. 22/12/2026: tu mano y el panel del duelo son los mismos mires o te defiendas.
     // Solo presentación: lee el estado del duelo y llama a las mismas acciones de siempre.
     TArray<TStrongObjectPtr<UTexture2D>> MomentTextures;
-    TArray<FSlateBrush> BulletFaceBrushes,HandDimBrushes,FigureBrushes,FigureGlowBrushes;
+    TArray<FSlateBrush> BulletFaceBrushes,HandDimBrushes,HandPlayBrushes,FigureBrushes,FigureGlowBrushes;
     FSlateBrush DefenseBgBrush,ImpactArtBrush,BulletBackBrush;
     float DefenseAlpha=0;
     void LoadMomentAssets()
@@ -14,7 +14,9 @@
             if(T)Out.ImageSize=FVector2D(T->GetSizeX(),T->GetSizeY());
         };
         const FString M=TEXT("/Game/HookOrCrook/Textures/Redesign/Moments/");
-        BulletFaceBrushes.SetNum(10);HandDimBrushes.SetNum(17);FigureBrushes.SetNum(5);FigureGlowBrushes.SetNum(5);
+        BulletFaceBrushes.SetNum(10);HandDimBrushes.SetNum(17);HandPlayBrushes.SetNum(17);
+        for(int32 I=0;I<17;++I)Brush(FString::Printf(TEXT("/Game/HookOrCrook/Textures/Redesign/Hand/T_Hand_%02d_Play.T_Hand_%02d_Play"),I,I),HandPlayBrushes[I]);
+        FigureBrushes.SetNum(5);FigureGlowBrushes.SetNum(5);
         for(int32 I=0;I<10;++I)Brush(M+FString::Printf(TEXT("T_BulletFace_%02d.T_BulletFace_%02d"),I,I),BulletFaceBrushes[I]);
         for(int32 I=0;I<17;++I)Brush(FString::Printf(TEXT("/Game/HookOrCrook/Textures/Redesign/Hand/T_Hand_%02d_Dim.T_Hand_%02d_Dim"),I,I),HandDimBrushes[I]);
         for(int32 C=0;C<5;++C)
@@ -29,11 +31,14 @@
     }
 
     // --- Estado ---
+    // Descartes que pide una carta jugada en pleno disparo (Guns Down, Second Wind): se eligen aquí mismo, sin volver a la mesa.
+    bool DuelHandChoosing() const
+    {return HandChoosing()&&Duel.Phase==EHookDuelPhase::ActionChoice&&InDefenseFlow()&&(Duel.Target==LocalPlayer||DuelCamera!=1);}
     bool DefenseMomentWanted() const
     {
         // 22/12/2026: sigue abierta mientras los demás responden y hasta que la bala termina contigo, no solo al elegir.
         return bDuel&&MenuScreen==0&&InDefenseFlow()&&Duel.Target==LocalPlayer&&!FHookUiAdvancePolicy::PendingMiss(Duel)
-            &&!TableAiming()&&!HandChoosing()&&!HasActionChoice()&&InspectSlot==INDEX_NONE&&Controller.IsValid()&&!Controller->IsBulletRevealing()&&!RevealCovering();
+            &&!TableAiming()&&(DuelHandChoosing()||(!HandChoosing()&&!HasActionChoice()))&&InspectSlot==INDEX_NONE&&Controller.IsValid()&&!Controller->IsBulletRevealing()&&!RevealCovering();
     }
     bool DefenseMomentShown() const {return DefenseAlpha>.5f&&DefenseMomentWanted();}
     void TickMoments(float Delta)
@@ -41,7 +46,7 @@
         TickReveal(Delta);
         const float Step=Delta/.3f;
         DefenseAlpha=FMath::Clamp(DefenseAlpha+(DefenseMomentWanted()?Step:-Step),0.f,1.f);
-        RefreshHandSoon();
+        RefreshHandSoon();TickHandCopy(Delta);
     }
 
     // --- Tu mano, siempre a la vista (pedido del usuario, 22/12/2026) ---
@@ -71,50 +76,75 @@
             if(Soon.CardReason(LocalPlayer,Id).IsEmpty())HandSoon.Add(Id);
         }
     }
-    float HandRowAlpha() const
-    {
-        const float Zoom=DuelEase();if(!bRevealActive)return Zoom;
-        return FMath::Max(Zoom,RevealAlpha*(bRevealExit&&bRevealToDuel?1.f:RevealSceneAlpha()));
-    }
+    // Dónde se ve tu mano (pedido del usuario, 23/12/2026): encima de toda pantalla en la que juegas o decides (mesa, duelo,
+    // descartes, elegir carta). La cubren la bala que se revela y lo que ya no es jugar: pausa, ayuda, victoria y menús.
+    // La mano 3D queda debajo de lo que dibuja la interfaz, así que en cuanto algo la cubre se pinta esta copia al final.
+    float HandTop=0;
+    bool ChoiceWindowShown() const {return HasActionChoice()&&!ChoiceIsPlayer()&&!HandChoosing();}
+    // Con una ventana abierta no se juega nada: la mano baja a su sitio de reposo y la ventana termina encima de ella.
+    bool HandResting() const {return InspectSlot!=INDEX_NONE||ChoiceWindowShown();}
+    bool HandCovered() const {return MenuScreen==0&&!VictoryShown()&&(DuelZoom>0||DefenseAlpha>0||SpectatorAlpha>0||bRevealActive||HandResting());}
+    bool HandInDuel() const {return DuelZoom>0||bRevealActive;}
     // La mano del duelo está puesta y acepta clics.
     bool DuelHandShown() const {return DefenseMomentShown()||SpectatorShown();}
 
     // --- Ventana de defensa: geometría ---
-    FBox2D MomentCardRect(int32 I,int32 N,int32 Id) const
+    // La mano es la misma de la mesa (23/12/2026): mismo abanico, mismo sitio y mismas caras. Aquí solo se vuelve a pintar
+    // encima, porque el velo del duelo y la escena de la bala tapan las cartas 3D.
+    TMap<int32,FHookHandFanPose> HandCopy;
+    FHookHandFanPose HandPose(int32 I) const {return FHookHandFanLayout::Get(I,LayoutCount(),CardLift(State.Hand[I]));}
+    void TickHandCopy(float Delta)
     {
-        const float W=336,H=475,Step=N>1?FMath::Min(372.f,1660.f/(N-1)):0.f;
-        const float X=1920.f-W*.5f+(I-(N-1)*.5f)*Step;
-        float Y=CardPlayable(Id)?1680.f:HandSoon.Contains(Id)?1745.f:1800.f;if(Id==Hovered||Id==State.SelectedCard)Y-=40.f;
-        return FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+H));
+        const bool Snap=HandTop<=0||Delta<=0;
+        HandTop=FMath::Clamp(HandTop+(HandCovered()?1.f:-1.f)*Delta/.12f,0.f,1.f);
+        for(auto It=HandCopy.CreateIterator();It;++It)if(!State.Hand.Contains(It.Key()))It.RemoveCurrent();
+        for(int32 I=0;I<State.Hand.Num();++I)
+        {
+            const auto To=HandPose(I);FHookHandFanPose* P=HandCopy.Find(State.Hand[I]);
+            if(!P||Snap){HandCopy.Add(State.Hand[I],To);continue;}
+            const float K=1.f-FMath::Exp(-13.f*Delta);P->Center=FMath::Lerp(P->Center,To.Center,K);P->Angle=FMath::Lerp(P->Angle,To.Angle,K);P->Size=To.Size;
+        }
     }
+    static FVector2D PoseLocal(const FHookHandFanPose& P,FVector2D V){const float C=FMath::Cos(P.Angle),S=FMath::Sin(P.Angle);return FVector2D(V.X*C-V.Y*S,V.X*S+V.Y*C);}
+    // Un punto de la carta que no tapa la siguiente (esquina de arriba a la izquierda).
+    FVector2D MomentCardPoint(int32 I) const {const auto P=HandPose(I);return P.Center+PoseLocal(P,FVector2D(-P.Size.X*.36f,-P.Size.Y*.36f));}
     int32 MomentCardAt(FVector2D P) const
     {
-        const int32 N=State.Hand.Num();
-        for(int32 I=N-1;I>=0;--I)if(MomentCardRect(I,N,State.Hand[I]).IsInside(P))return State.Hand[I];
+        auto Hit=[&](int32 I)
+        {
+            auto Pose=HandPose(I);const FVector2D D=P-Pose.Center;Pose.Angle=-Pose.Angle;const FVector2D V=PoseLocal(Pose,D);
+            return FMath::Abs(V.X)<=Pose.Size.X*.5f&&FMath::Abs(V.Y)<=Pose.Size.Y*.5f;
+        };
+        // La que está levantada va por encima de las demás.
+        for(int32 Id:{Hovered,State.SelectedCard}){const int32 I=State.Hand.IndexOfByKey(Id);if(I!=INDEX_NONE&&Hit(I))return Id;}
+        for(int32 I=State.Hand.Num()-1;I>=0;--I)if(Hit(I))return State.Hand[I];
         return INDEX_NONE;
     }
-    static FBox2D MomentPanelRect(){return FBox2D(FVector2D(2952,1580),FVector2D(3744,2070));}
-    static FBox2D MomentMainRect(){return FBox2D(FVector2D(2990,1790),FVector2D(3706,1910));}
-    static FBox2D MomentTakeRect(){return FBox2D(FVector2D(2990,1934),FVector2D(3706,2034));}
+    // La ficha y los botones, también los de la mesa. La ficha empieza bajo la placa del que se defiende.
+    static FBox2D MomentBandRect(){return FBox2D(FVector2D(BandLeft,1282),FVector2D(BandRight,BandBottom));}
+    static FBox2D MomentMainRect(){return PrimaryRect();}
+    static FBox2D MomentTakeRect(){return SecondaryRect();}
     bool MomentHasSelection() const {return State.Hand.Contains(State.SelectedCard);}
     bool MomentClickable(FVector2D P) const
     {
         if(!IsLocalDecision()||DuelPicking())return MomentTakeRect().IsInside(P);
-        return MomentCardAt(P)!=INDEX_NONE||MomentMainRect().IsInside(P)||(MomentHasSelection()&&MomentTakeRect().IsInside(P));
+        return MomentCardAt(P)!=INDEX_NONE||MomentMainRect().IsInside(P)||((HandChoosing()?!HandSelection.IsEmpty():MomentHasSelection())&&MomentTakeRect().IsInside(P));
     }
     void DefenseMomentClick(FVector2D P,const FKey& Button)
     {
+        if(HandChoosing()){HandChoiceClick(P,FVector2D::ZeroVector,Button);return;}
         if(Button==EKeys::RightMouseButton){State.Cancel();return;}
         if(Button!=EKeys::LeftMouseButton)return;
         // Mientras deciden los demás, "Saltar" adelanta su espera.
         if(!IsLocalDecision()){if(MomentTakeRect().IsInside(P))SpectatorSkip();return;}
         const bool Selected=MomentHasSelection();
         if(Selected&&MomentMainRect().IsInside(P)){if(CardPlayable(State.SelectedCard))PlaySelected();return;}
-        if((Selected?MomentTakeRect():MomentMainRect()).IsInside(P)){State.Cancel();DuelPrimary();return;}
+        if(Selected&&MomentTakeRect().IsInside(P)){State.Cancel();return;} // "Cancelar", como en la mesa
+        if(!Selected&&MomentMainRect().IsInside(P)){DuelPrimary();return;}
         if(Busy())return;
         const int32 Id=MomentCardAt(P);
         if(Id!=INDEX_NONE){if(Id==State.SelectedCard)State.Cancel();else State.SelectCard(Id);}
-        else if(!MomentPanelRect().IsInside(P))State.Cancel();
+        else if(PreviewCardId()==INDEX_NONE||!MomentBandRect().IsInside(P))State.Cancel();
     }
 
     // --- Textos de la defensa ---
@@ -189,93 +219,72 @@
         // La escena del duelo (DuelViewUi.inl) es la misma mires o te defiendas, y la de la bala desemboca en ella.
         if(DuelZoom>0)DrawDuelScene(G,E,L);
         if(SpectatorAlpha>0)DrawSpectatorTargets(G,E,L+5,SpectatorAlpha);
-        const float Panel=FMath::Max(DefenseAlpha,SpectatorAlpha),Hand=HandRowAlpha();
-        if(Panel>0)DrawDuelPanel(G,E,L+5,Panel);
+        const float Panel=FMath::Max(DefenseAlpha,SpectatorAlpha);
+        if(Panel>0)DrawDuelPanel(G,E,L+8);
         DrawChainFlights(G,E,L+14);
-        if(RevealAlpha>0)DrawRevealMoment(G,E,L+30,RevealAlpha);
-        if(Hand>0)DrawHandRow(G,E,RevealAlpha>0?L+34:L+5,Hand);
+        if(RevealAlpha>0)DrawRevealMoment(G,E,L+80,RevealAlpha);
         if(OutShown())DrawOutPanel(G,E,L+8);
     }
 
     void DrawHandRow(const FGeometry& G,FSlateWindowElementList& E,int32 L,float Alpha) const
     {
-        const float Rise=(1-DuelSmooth(Alpha))*260.f;
-        const int32 N=State.Hand.Num();
-        for(int32 I=0;I<N;++I)
+        // Cada carta en su capa: en una misma capa Slate junta las sombras y las pinta encima de las cartas vecinas.
+        int32 Z=L;
+        for(int32 Pass=0;Pass<2;++Pass)for(int32 I=0;I<State.Hand.Num();++I)
         {
-            const int32 Id=State.Hand[I],CardType=FMath::Clamp(Id/4,0,16);const bool Ok=CardPlayable(Id);
-            const FBox2D R=MomentCardRect(I,N,Id).ShiftBy(FVector2D(0,Rise));const bool Focus=Id==Hovered||Id==State.SelectedCard;
-            const bool Soon=!Ok&&HandSoon.Contains(Id);const int32 CL=L+(Focus?2:0);
-            if(Ok)
-            {
-                for(int32 K=4;K>=1;--K){const FVector2D Grow(K*10.f,K*10.f);FSlateDrawElement::MakeBox(E,CL,G.ToPaintGeometry(R.GetSize()+Grow*2,FSlateLayoutTransform(R.Min-Grow)),&CardFrameBrush,ESlateDrawEffect::None,Hex(TEXT("4FB8C9"),(Focus?.16f:.1f)*Alpha));}
-                FSlateDrawElement::MakeBox(E,CL,G.ToPaintGeometry(R.GetSize()+FVector2D(20,20),FSlateLayoutTransform(R.Min-FVector2D(10,10))),&CardFrameBrush,ESlateDrawEffect::None,Hex(TEXT("4FB8C9"),Alpha));
-            }
-            else if(Soon)FSlateDrawElement::MakeBox(E,CL,G.ToPaintGeometry(R.GetSize()+FVector2D(12,12),FSlateLayoutTransform(R.Min-FVector2D(6,6))),&CardFrameBrush,ESlateDrawEffect::None,Hex(TEXT("8A6A3E"),Alpha));
-            else FSlateDrawElement::MakeBox(E,CL,G.ToPaintGeometry(R.GetSize()+FVector2D(0,28),FSlateLayoutTransform(R.Min+FVector2D(0,14))),&CardFrameBrush,ESlateDrawEffect::None,FLinearColor(0,0,0,.5f*Alpha));
-            const TArray<FSlateBrush>& Faces=Ok||Soon?HandBrushes:HandDimBrushes;
-            if(Faces.IsValidIndex(CardType)&&Faces[CardType].GetResourceObject())
-                FSlateDrawElement::MakeBox(E,CL+1,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&Faces[CardType],ESlateDrawEffect::None,FLinearColor(1,1,1,Alpha));
-            if(Id==State.SelectedCard)SignalLines(G,E,CL+1,{R.Min+FVector2D(-10,-10),FVector2D(R.Max.X+10,R.Min.Y-10),FVector2D(R.Max.X+10,R.Max.Y),FVector2D(R.Min.X-10,R.Max.Y),R.Min+FVector2D(-10,-10)},Hex(TEXT("FFCF6A"),Alpha),6);
+            const int32 Id=State.Hand[I],Type=FMath::Clamp(Id/4,0,16);const bool Raised=Id==Hovered||Id==State.SelectedCard;if(Raised!=(Pass==1))continue;
+            const FHookHandFanPose* Eased=HandCopy.Find(Id);const FHookHandFanPose P=Eased?*Eased:HandPose(I);
+            // Dorada: la puedes jugar ya. A todo color: servirá en este disparo. Apagada: no sirve contra esta bala.
+            const bool Bright=HandInDuel()?HandSoon.Contains(Id):!CardDimmed(Id);
+            const TArray<FSlateBrush>& Faces=Id==State.SelectedCard||CardPlayable(Id)?HandPlayBrushes:Bright?HandBrushes:HandDimBrushes;
+            const FSlateRenderTransform Turn(TQuat2<float>(P.Angle));const FVector2D Shade=P.Size+FVector2D(26,26);
+            FSlateDrawElement::MakeBox(E,Z++,G.ToPaintGeometry(Shade,FSlateLayoutTransform(P.Center-Shade*.5f+FVector2D(0,8)),Turn,FVector2f(.5f,.5f)),&CardFrameBrush,ESlateDrawEffect::None,FLinearColor(0,0,0,.4f*Alpha));
+            if(Faces.IsValidIndex(Type)&&Faces[Type].GetResourceObject())
+                FSlateDrawElement::MakeBox(E,Z++,G.ToPaintGeometry(P.Size,FSlateLayoutTransform(P.Center-P.Size*.5f),Turn,FVector2f(.5f,.5f)),&Faces[Type],ESlateDrawEffect::None,FLinearColor(1,1,1,Alpha));
+        }
+        if(HandChoosing())DrawHandBadges(G,E,Z);
+    }
+    FString DuelHint(bool bMine,bool bHurts) const
+    {
+        if(DuelPicking())return TEXT("Toca la carta que quieres cancelar.");
+        if(!Duel.Alive(LocalPlayer)||!bMine)return FString(); // el botón ya dice a quién se espera
+        const bool CanPlay=State.Hand.ContainsByPredicate([&](int32 Id){return CardPlayable(Id);});
+        switch(Duel.Phase)
+        {
+        case EHookDuelPhase::Response:return CanPlay?TEXT("Cancela la última carta con Outlawed o deja que siga."):TEXT("No puedes responder: la carta se resuelve sola.");
+        case EHookDuelPhase::RevealResponse:return CanPlay?TEXT("Puedes jugar una carta rápida antes de la bala."):TEXT("No tienes cartas rápidas: la bala sigue su curso.");
+        case EHookDuelPhase::Retaliation:return CanPlay?TEXT("Recibiste el daño. Puedes jugar una carta o seguir."):TEXT("Recibiste el daño.");
+        default:return bHurts?TEXT("Elige una defensa o recibe el daño."):TEXT("Juega una carta o deja que la bala siga su curso.");
         }
     }
-    // Panel de la derecha: qué pasa, jugar la carta elegida, pasar o recibir, y cuánto falta para que siga solo.
-    void DrawDuelPanel(const FGeometry& G,FSlateWindowElementList& E,int32 L,float Alpha) const
+    // Lado derecho del duelo: la misma ficha y los mismos botones de la mesa, en el mismo sitio.
+    void DrawDuelPanel(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
-        const FBox2D Panel=MomentPanelRect();MomentBox(G,E,L,Panel,MomentPanelBrush,Alpha);
-        const FVector2D RingC=Panel.Min+FVector2D(38+67,38+67);
-        FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(134,134),FSlateLayoutTransform(RingC-FVector2D(67,67))),&CircleBrush,ESlateDrawEffect::None,Hex(TEXT("3A2410"),Alpha));
-        FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(106,106),FSlateLayoutTransform(RingC-FVector2D(53,53))),&CircleBrush,ESlateDrawEffect::None,Hex(TEXT("1B0D09"),Alpha));
-        SignalCircle(G,E,L+2,RingC,60,Hex(TEXT("E8B84A"),Alpha),8);
-        SignalIcon(G,E,L+2,RingC+FVector2D(0,-4),2,Hex(TEXT("F3E6CF"),Alpha),26);
+        if(HandChoosing())
+        {
+            const FBox2D Band(MomentBandRect().Min,FVector2D(BandRight,ChoiceBandBottom));
+            if(PreviewCardId()!=INDEX_NONE)DrawCardDetail(G,E,L,PreviewCardId(),FString(),false,&Band);
+            DrawInlineHandChoice(G,E,L);return;
+        }
         // Sin daño pendiente (Reload!, Shocker!… o el daño ya evitado) no se habla de "recibir el daño".
         const bool Mine=IsLocalDecision(),ToMe=Duel.Target==LocalPlayer&&InDefenseFlow(),Hurts=ToMe&&Duel.Phase==EHookDuelPhase::Defense&&DefensePendingDamage();
-        const bool Selected=Mine&&MomentHasSelection();const bool SelOk=Selected&&CardPlayable(State.SelectedCard);
-        const bool CanPlay=State.Hand.ContainsByPredicate([&](int32 Id){return CardPlayable(Id);});
-        FString Hint=Hurts?TEXT("Elige una defensa o recibe el daño"):TEXT("Puedes jugar una carta o dejar que la bala se resuelva");
-        if(DuelPicking())Hint=TEXT("Toca la carta que quieres cancelar");
-        else if(!Duel.Alive(LocalPlayer))Hint=CastInfo(FMath::Clamp(LocalCast,0,4)).bFeminine?TEXT("Estás eliminada · solo miras"):TEXT("Estás eliminado · solo miras");
-        else if(!Mine&&(Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::RevealResponse))Hint=TEXT("Esperando si alguien responde…");
-        else if(!Mine)Hint=FString::Printf(TEXT("%s decide si responde…"),*Who(Duel.DecisionPlayer()));
-        else if(Duel.Phase==EHookDuelPhase::Response)Hint=CanPlay?TEXT("Puedes cancelar la última carta con Outlawed o dejar que se resuelva"):TEXT("No puedes responder: la carta se resuelve sola");
-        else if(Duel.Phase==EHookDuelPhase::RevealResponse)Hint=CanPlay?TEXT("Puedes jugar una carta rápida antes de que la bala actúe"):TEXT("No tienes cartas rápidas: la bala sigue su curso");
-        else if(Duel.Phase==EHookDuelPhase::Retaliation)Hint=CanPlay?TEXT("Recibiste el daño. Puedes jugar una carta o seguir"):TEXT("Recibiste el daño");
-        if(Selected&&!SelOk){const FString Reason=Duel.CardReason(LocalPlayer,State.SelectedCard);if(Mine&&!Reason.IsEmpty())Hint=Reason;}
-        if(SelOk)Hint=FHookActionCardInfo::ForId(State.SelectedCard).Effect;
-        // El texto entero tiene que caber entre el borde del panel y el botón: se reduce la letra antes que cortarlo
-        // (Return to Sender quedaba en "En tu defensa," con el límite fijo de 3 líneas).
-        const float HX=RingC.X+67+29,HW=Panel.Max.X-38-HX,HTop=Panel.Min.Y+18,HBottom=MomentMainRect().Min.Y-14;
-        float HSize=41.f;FSlateFontInfo HF=Barlow(HSize,500);TArray<FString> Lines=WrapWords(Hint,HF,HW);
-        while(HSize>26.f&&Lines.Num()*HSize*1.22f>HBottom-HTop){HSize-=1.f;HF=Barlow(HSize,500);Lines=WrapWords(Hint,HF,HW);}
-        const float LineH=HSize*1.22f;const int32 MaxLines=FMath::Max(1,FMath::FloorToInt((HBottom-HTop)/LineH));
-        if(Lines.Num()>MaxLines){Lines.SetNum(MaxLines);Lines.Last()+=TEXT("…");}
-        float HY=FMath::Clamp(RingC.Y-Lines.Num()*LineH*.5f,HTop,HBottom-Lines.Num()*LineH);
-        for(const FString& Line:Lines){TextAt(G,E,L+2,Line,HF,FVector2D(HX,HY),Hex(TEXT("F3E6CF"),Alpha));HY+=LineH;}
-        const FString TakeLabel=Hurts?FString(TEXT("Recibir 1 herida")):PrimaryLabel();
-        auto Button=[&](const FBox2D& R,const FString& Label,const FSlateBrush& Normal,const FSlateBrush& Hover,bool bEnabled,FLinearColor TextColor,bool bPirata)
+        const bool Selected=Mine&&!DuelPicking()&&MomentHasSelection();const int32 Look=PreviewCardId();
+        if(Look!=INDEX_NONE)
         {
-            const bool Over=bEnabled&&R.IsInside(AimMouse);
-            MomentBox(G,E,L+1,R,Over?Hover:Normal,Alpha);
-            float Px=bPirata?72.f:53.f;FSlateFontInfo F=bPirata?Pirata(Px):Barlow(Px,700);
-            while(Px>34&&Measure(Label,F).X>R.GetSize().X-60){Px-=3;F=bPirata?Pirata(Px):Barlow(Px,700);}
-            const FVector2D S=Measure(Label,F);TextColor.A*=Alpha;
-            TextAt(G,E,L+2,Label,F,R.GetCenter()-S*.5f,TextColor);
-        };
-        if(DuelPicking())Button(MomentTakeRect(),TEXT("Volver"),TakeBrush,TakeHoverBrush,true,Hex(TEXT("F3E6CF")),false);
-        else if(!Mine)Button(MomentTakeRect(),TEXT("Saltar"),TakeBrush,TakeHoverBrush,true,Hex(TEXT("F3E6CF")),false);
-        else if(Selected)
-        {
-            const FString Name=FHookActionCardInfo::ForId(State.SelectedCard).Name;
-            Button(MomentMainRect(),FString::Printf(TEXT("Jugar %s"),*Name),SelOk?PlayTealBrush:PlayOffBrush,PlayTealHoverBrush,SelOk,SelOk?Hex(TEXT("E6FAFD")):Hex(TEXT("7A6A58")),true);
-            Button(MomentTakeRect(),TakeLabel,TakeBrush,TakeHoverBrush,true,Hex(TEXT("F3E6CF")),false);
+            const FBox2D Band=MomentBandRect();bool bOk=false;FString Head;const FString Help=CardHelp(Look,bOk,Head);
+            DrawCardDetail(G,E,L,Look,Help,bOk,&Band,Head);
         }
-        else Button(MomentMainRect(),TakeLabel,TakeBrush,TakeHoverBrush,true,Hex(TEXT("F3E6CF")),false);
+        const FString Hint=Look==INDEX_NONE?DuelHint(Mine,Hurts):FString();
+        if(DuelPicking())DrawActionPanel(G,E,L,FString(),Hint,TEXT("Elige una carta"),false,TEXT("Volver"),true);
+        else if(!Mine)DrawActionPanel(G,E,L,FString(),Hint,PrimaryLabel(),false,TEXT("Saltar"),true);
+        else if(Selected)DrawActionPanel(G,E,L,FString(),Hint,PlayLabel(State.SelectedCard),CardPlayable(State.SelectedCard),TEXT("Cancelar"),true);
+        else DrawActionPanel(G,E,L,FString(),Hint,Hurts?FString(TEXT("Recibir 1 herida")):PrimaryLabel(),true,FString(),false);
         // Lo que falta para que siga solo: el bot que decide o el avance asistido.
         float Remaining=0,Total=1;
         if(SpectatorCountdown(Remaining,Total))
         {
-            const float X0=MomentTakeRect().Min.X,X1=MomentTakeRect().Max.X,Y=1922,Done=FMath::Clamp(1.f-Remaining/FMath::Max(.01f,Total),0.f,1.f);
-            SignalLines(G,E,L+1,{FVector2D(X0,Y),FVector2D(X1,Y)},Hex(TEXT("5A4126"),Alpha),4.f);
-            SignalLines(G,E,L+2,{FVector2D(X0,Y),FVector2D(FMath::Lerp(X0,X1,Done),Y)},Hex(TEXT("E8B84A"),Alpha),5.f);
+            const float X0=MomentMainRect().Min.X,X1=MomentMainRect().Max.X,Y=1896,Done=FMath::Clamp(1.f-Remaining/FMath::Max(.01f,Total),0.f,1.f);
+            SignalLines(G,E,L+1,{FVector2D(X0,Y),FVector2D(X1,Y)},Hex(TEXT("5A4126")),4.f);
+            SignalLines(G,E,L+2,{FVector2D(X0,Y),FVector2D(FMath::Lerp(X0,X1,Done),Y)},Hex(TEXT("E8B84A")),5.f);
         }
     }
