@@ -25,6 +25,11 @@
 #include "HookTableController.h"
 #include "HookBulletRevealFX.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundWave.h"
+#include "Components/AudioComponent.h"
+#include "HookAudio.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
@@ -52,8 +57,9 @@ public:
         LoadRivalAssets();
         LoadDrumAssets();
         LoadPlayerAreaAssets();LoadMomentAssets();LoadScreenAssets();
-        LoadDuelCamera();LoadLogPrefs();
+        LoadDuelCamera();LoadLogPrefs();LoadSounds();
     }
+    void StopMusic(){for(auto& Player:MusicPlayers){if(Player.IsValid())Player->Stop();Player.Reset();}}
     virtual bool SupportsKeyboardFocus() const override {return true;}
     virtual FVector2D ComputeDesiredSize(float) const override {return FVector2D(3840,2160);}
     int32 LayoutCount() const {return Deal.bDealing?Deal.HandBase+Deal.HandSize:State.Hand.Num();}
@@ -63,11 +69,12 @@ public:
     virtual void Tick(const FGeometry& G,double Time,float Delta) override
     {
         SLeafWidget::Tick(G,Time,Delta);if(!Controller.IsValid())return;
-        AnimationTime=Time;TickPolish(Delta);
-        if(MenuScreen!=0){Controller->BeginHandLayout();Controller->HideTableSignals();HideRivalFigures();HideDrum();return;}
+        AnimationTime=Time;TickPolish(Delta);TickSound(Delta);
+        if(MenuScreen!=0){if(DuelZoom>0)ResetDuelView();Controller->BeginHandLayout();Controller->HideTableSignals();HideRivalFigures();HideDrum();return;}
         TickDuel(Delta);
         TickMoments(Delta);
         TickSpectator(Delta);
+        TickDuelView(Delta);
         TickFalls();
         if(bVictoryLog&&(!bFeedExpanded||Duel.Phase!=EHookDuelPhase::Finished))bVictoryLog=false;
         FeedSlide=FMath::FInterpConstantTo(FeedSlide,bFeedExpanded?1.f:0.f,Delta,4.5f); // cajón del historial: ~0,22 s
@@ -75,7 +82,7 @@ public:
         SyncDrum();
         TickAssistance(Delta);
         Update3DSignals(G);
-        DiscardRemaining=FMath::Max(0.f,DiscardRemaining-Delta);
+        DiscardRemaining=FMath::Max(0.f,DiscardRemaining-(bAutoPlay?Delta*AutoPlaySpeed:Delta));
         if(Deal.bRestocking)
         {
             RestockElapsed+=Delta;
@@ -87,19 +94,21 @@ public:
         AnimationTime=Time;const int32 Before=State.Hand.Num();Deal.Advance(Delta,State.Hand);
         for(int32 I=Before;I<State.Hand.Num();++I)Controller->RemovePhysicalCard(State.Hand[I]);Controller->BeginHandLayout();Offset=FMath::Clamp(Offset,0.f,MaxOffset());
         const float Start=1920.f-FMath::Min(2600.f,Span())*.5f-Offset;
+        // En el duelo la mano 3D baja y la fila del duelo ocupa su sitio.
+        const FVector2D HandDrop(0,900*DuelEase());
         for(int32 I=0;I<State.Hand.Num();++I)
         {
             const int32 Id=State.Hand[I];
             const bool Raised=!Deal.bDealing&&(Id==Hovered||Id==State.SelectedCard||HandSelection.Contains(Id));
             const auto Pose=FHookHandFanLayout::Get(I,LayoutCount(),CardLift(Id));
-            const FVector2D Center=Pose.Center,Size=Pose.Size,Absolute=G.LocalToAbsolute(Center);
+            const FVector2D Center=Pose.Center+HandDrop,Size=Pose.Size,Absolute=G.LocalToAbsolute(Center);
             const float Angle=Pose.Angle;
             Controller->DisplayPhysicalCard(Id,Absolute,G.LocalToAbsolute(Center+Size)-Absolute,Angle,Raised,HandChoosing()?HandSelection.Contains(Id):Id==State.SelectedCard,I,false,CardPlayable(Id),CardDimmed(Id));
         }
     }
-    virtual int32 OnPaint(const FPaintArgs&,const FGeometry& G,const FSlateRect&,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle&,bool) const override
+    // Todo lo que va sobre la mesa en la vista normal; con el duelo abierto se acerca con ella y luego se retira.
+    void DrawTableLayers(const FGeometry& G,FSlateWindowElementList& Elements,int32 Layer) const
     {
-        if(MenuScreen!=0){DrawMenu(G,Elements,Layer);if(bShowHelp){DrawFlowHelp(G,Elements,Layer+30);return Layer+34;}return Layer+20;}
         DrawRivals(G,Elements,Layer);
         FSlateFontInfo DiscardFont=CounterFont;DiscardFont.Size=30;
         for(int32 Slot=0;Slot<2;++Slot)
@@ -159,10 +168,16 @@ public:
         DrawCardPanel(G,Elements,Layer+8);
         if(HandChoosing())DrawInlineHandChoice(G,Elements,Layer+15);
         if(bDuel)DrawFlowTools(G,Elements,Layer+16);
+    }
+    virtual int32 OnPaint(const FPaintArgs&,const FGeometry& G,const FSlateRect&,FSlateWindowElementList& Elements,int32 Layer,const FWidgetStyle&,bool) const override
+    {
+        if(MenuScreen!=0){DrawMenu(G,Elements,Layer);if(bShowHelp){DrawFlowHelp(G,Elements,Layer+30);return Layer+34;}return Layer+20;}
+        if(DuelViewCovers())DrawTableCenter(TableGeometry(G),Elements,Layer+2);
+        else DrawTableLayers(TableGeometry(G),Elements,Layer);
         if(bDuel)DrawMoments(G,Elements,Layer+20);
         if(VictoryShown())DrawVictoryScreen(G,Elements,Layer+20);
-        if(bPauseMenu&&!bShowHelp){DrawPauseMenu(G,Elements,Layer+30);return Layer+34;}
-        if(bShowHelp){DrawFlowHelp(G,Elements,Layer+30);return Layer+34;}
+        if(bPauseMenu&&!bShowHelp){DrawPauseMenu(G,Elements,Layer+60);return Layer+64;}
+        if(bShowHelp){DrawFlowHelp(G,Elements,Layer+60);return Layer+64;}
         if(InspectSlot!=INDEX_NONE)
         {
             // Estilo de las pantallas principales (16/12/2026); las zonas de clic no cambian (ver OnMouseButtonDown).
@@ -204,7 +219,7 @@ public:
         return Layer+18;
     }
     virtual FReply OnMouseMove(const FGeometry& G,const FPointerEvent& E) override
-    {AimMouse=G.AbsoluteToLocal(E.GetScreenSpacePosition());if(bPauseMenu||bShowHelp){Hovered=INDEX_NONE;if(bPauseMenu)PauseFocus=PauseAt(AimMouse);SetCursor(EMouseCursor::Hand);return FReply::Handled();}if(DefenseMomentShown()){Hovered=MomentCardAt(AimMouse);SetCursor(MomentClickable(AimMouse)||OverPauseButton(AimMouse)?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(SpectatorShown()){Hovered=INDEX_NONE;SetCursor(SpectatorClickable(AimMouse)||OverPauseButton(AimMouse)?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(VictoryShown()){Hovered=INDEX_NONE;SetCursor(VictoryHit(AimMouse)!=INDEX_NONE||OverPauseButton(AimMouse)?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(ImpactShown()){Hovered=INDEX_NONE;SetCursor((IsLocalDecision()&&OverPrimary(AimMouse))||OverPauseButton(AimMouse)?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(MenuScreen==0&&InspectSlot==INDEX_NONE&&(OverStack(AimMouse)||OverPauseButton(AimMouse)||OverHistoryButton(AimMouse)||OverLogControl(AimMouse))){Hovered=INDEX_NONE;SetCursor(EMouseCursor::Hand);return FReply::Handled();}if(TableAiming()){Hovered=INDEX_NONE;SetCursor(AimAt(AimMouse)!=INDEX_NONE?EMouseCursor::Hand:EMouseCursor::Crosshairs);return FReply::Handled();}if(MenuScreen!=0){MenuFocus=MenuHit(G.AbsoluteToLocal(E.GetScreenSpacePosition()));SetCursor(MenuFocus>=0?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(InspectSlot!=INDEX_NONE){const FVector2D P=G.AbsoluteToLocal(E.GetScreenSpacePosition());SetCursor(InspectCardAt(P)!=INDEX_NONE||(P.X>2910&&P.Y<390)?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(HasCardPanel()&&OverCardPanel(G.AbsoluteToLocal(E.GetScreenSpacePosition()))){Hovered=INDEX_NONE;SetCursor(EMouseCursor::Hand);return FReply::Handled();}bDieHovered=OverDie(G.AbsoluteToLocal(E.GetScreenSpacePosition()));bBulletHovered=OverBullet(G.AbsoluteToLocal(E.GetScreenSpacePosition()));SetCursor((OpponentAt(G.AbsoluteToLocal(E.GetScreenSpacePosition()))!=INDEX_NONE||DiscardSlotAt(G.AbsoluteToLocal(E.GetScreenSpacePosition()))!=INDEX_NONE||bDieHovered||bBulletHovered||((!Deal.bStarted||Deal.CanRestock())&&OverActions(G.AbsoluteToLocal(E.GetScreenSpacePosition()))))?EMouseCursor::Hand:EMouseCursor::Default);Hovered=Controller->PickPhysicalCard(E.GetScreenSpacePosition());return FReply::Handled();}
+    {AimMouse=G.AbsoluteToLocal(E.GetScreenSpacePosition());if(bPauseMenu||bShowHelp){Hovered=INDEX_NONE;if(bPauseMenu)PauseFocus=PauseAt(AimMouse);SetCursor(EMouseCursor::Hand);return FReply::Handled();}if(DuelPicking()){Hovered=INDEX_NONE;SetCursor(DuelPickAt(AimMouse)!=INDEX_NONE||MomentTakeRect().IsInside(AimMouse)||OverPauseButton(AimMouse)?EMouseCursor::Hand:EMouseCursor::Crosshairs);return FReply::Handled();}if(DuelHandShown()){Hovered=MomentCardAt(AimMouse);if(!DefenseMomentShown()&&!CardPlayable(Hovered))Hovered=INDEX_NONE;SetCursor(MomentClickable(AimMouse)||OverPauseButton(AimMouse)?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(VictoryShown()){Hovered=INDEX_NONE;SetCursor(VictoryHit(AimMouse)!=INDEX_NONE||OverPauseButton(AimMouse)?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(MenuScreen==0&&InspectSlot==INDEX_NONE&&(OverStack(AimMouse)||OverPauseButton(AimMouse)||OverHistoryButton(AimMouse)||OverLogControl(AimMouse))){Hovered=INDEX_NONE;SetCursor(EMouseCursor::Hand);return FReply::Handled();}if(TableAiming()){Hovered=INDEX_NONE;SetCursor(AimAt(AimMouse)!=INDEX_NONE?EMouseCursor::Hand:EMouseCursor::Crosshairs);return FReply::Handled();}if(MenuScreen!=0){MenuFocus=MenuHit(G.AbsoluteToLocal(E.GetScreenSpacePosition()));SetCursor(MenuFocus>=0?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(InspectSlot!=INDEX_NONE){const FVector2D P=G.AbsoluteToLocal(E.GetScreenSpacePosition());SetCursor(InspectCardAt(P)!=INDEX_NONE||(P.X>2910&&P.Y<390)?EMouseCursor::Hand:EMouseCursor::Default);return FReply::Handled();}if(HasCardPanel()&&OverCardPanel(G.AbsoluteToLocal(E.GetScreenSpacePosition()))){Hovered=INDEX_NONE;SetCursor(EMouseCursor::Hand);return FReply::Handled();}bDieHovered=OverDie(G.AbsoluteToLocal(E.GetScreenSpacePosition()));bBulletHovered=OverBullet(G.AbsoluteToLocal(E.GetScreenSpacePosition()));SetCursor((OpponentAt(G.AbsoluteToLocal(E.GetScreenSpacePosition()))!=INDEX_NONE||DiscardSlotAt(G.AbsoluteToLocal(E.GetScreenSpacePosition()))!=INDEX_NONE||bDieHovered||bBulletHovered||((!Deal.bStarted||Deal.CanRestock())&&OverActions(G.AbsoluteToLocal(E.GetScreenSpacePosition()))))?EMouseCursor::Hand:EMouseCursor::Default);Hovered=Controller->PickPhysicalCard(E.GetScreenSpacePosition());return FReply::Handled();}
     virtual void OnMouseLeave(const FPointerEvent& E) override {SLeafWidget::OnMouseLeave(E);Hovered=INDEX_NONE;AimMouse=FVector2D(-1000,-1000);bDieHovered=false;bBulletHovered=false;}
     virtual FReply OnMouseButtonDown(const FGeometry& G,const FPointerEvent& E) override
     {
@@ -213,9 +228,10 @@ public:
         if(E.GetEffectingButton()==EKeys::LeftMouseButton&&FlowClick(Point))return FReply::Handled().SetUserFocus(SharedThis(this));
         if(bShowHelp||bPauseMenu)return FReply::Handled();
         if(RevealShown()){SkipReveal();return FReply::Handled().SetUserFocus(SharedThis(this));}
-        if(DefenseMomentShown()){DefenseMomentClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
-        if(SpectatorShown()){SpectatorClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
-        if(ImpactShown()){ImpactClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
+        if(DuelPicking())
+        {if(E.GetEffectingButton()==EKeys::RightMouseButton||MomentTakeRect().IsInside(Point))CancelDuelPick();else DuelPick(DuelPickAt(Point));return FReply::Handled().SetUserFocus(SharedThis(this));}
+        if(DuelHandShown()){DefenseMomentClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
+        if(DuelViewCovers())return FReply::Handled();
         if(VictoryShown()){VictoryClick(Point,E.GetEffectingButton());return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(bDuel&&InspectSlot==INDEX_NONE&&OverHistoryButton(Point)&&E.GetEffectingButton()==EKeys::LeftMouseButton){if(bVictoryLog){bFeedExpanded=false;FeedOffset=0;}else ToggleLog();return FReply::Handled().SetUserFocus(SharedThis(this));}
         if(E.GetEffectingButton()==EKeys::LeftMouseButton&&LogClick(Point))return FReply::Handled().SetUserFocus(SharedThis(this));
@@ -271,7 +287,7 @@ public:
         return FReply::Handled().SetUserFocus(SharedThis(this));
     }
     virtual FReply OnMouseWheel(const FGeometry& G,const FPointerEvent& E) override
-    {if(MenuScreen!=0||bShowHelp||bPauseMenu)return FReply::Handled();if(HandChoosing()&&!OverFeed(G.AbsoluteToLocal(E.GetScreenSpacePosition()))){FocusHandChoice(E.GetWheelDelta()>0?-1:1);return FReply::Handled();}if(OverStack(G.AbsoluteToLocal(E.GetScreenSpacePosition()))){StackOffset=FMath::Clamp(StackOffset+(E.GetWheelDelta()>0?-1:1),0,FMath::Max(0,Duel.Stack.Num()-4));return FReply::Handled();}if(HasActionChoice()&&!HandChoosing()){ChoicePage=FMath::Clamp(ChoicePage+(E.GetWheelDelta()>0?-1:1),0,ChoiceMaxPage());return FReply::Handled();}if(InspectSlot!=INDEX_NONE){InspectStep(E.GetWheelDelta()>0?-1:1);return FReply::Handled();}if(OverFeed(G.AbsoluteToLocal(E.GetScreenSpacePosition()))){bFeedExpanded=true;FeedOffset=FMath::Clamp(FeedOffset+(E.GetWheelDelta()>0?1:-1),0,FMath::Max(0,Duel.Events.Num()-1));return FReply::Handled();}FocusNext(E.GetWheelDelta()>0?-1:1);return FReply::Handled();}
+    {if(MenuScreen!=0||bShowHelp||bPauseMenu)return FReply::Handled();if(HandChoosing()&&!OverFeed(G.AbsoluteToLocal(E.GetScreenSpacePosition()))){FocusHandChoice(E.GetWheelDelta()>0?-1:1);return FReply::Handled();}if(OverStack(G.AbsoluteToLocal(E.GetScreenSpacePosition()))){StackOffset=FMath::Clamp(StackOffset+(E.GetWheelDelta()>0?-1:1),0,FMath::Max(0,StackView().Num()-4));return FReply::Handled();}if(HasActionChoice()&&!HandChoosing()){ChoicePage=FMath::Clamp(ChoicePage+(E.GetWheelDelta()>0?-1:1),0,ChoiceMaxPage());return FReply::Handled();}if(InspectSlot!=INDEX_NONE){InspectStep(E.GetWheelDelta()>0?-1:1);return FReply::Handled();}if(OverFeed(G.AbsoluteToLocal(E.GetScreenSpacePosition()))){bFeedExpanded=true;FeedOffset=FMath::Clamp(FeedOffset+(E.GetWheelDelta()>0?1:-1),0,FMath::Max(0,Duel.Events.Num()-1));return FReply::Handled();}FocusNext(E.GetWheelDelta()>0?-1:1);return FReply::Handled();}
     virtual FReply OnKeyDown(const FGeometry&,const FKeyEvent& E) override
     {
         const FKey K=E.GetKey();
@@ -280,12 +296,13 @@ public:
         if(K==EKeys::F1){bShowHelp=!bShowHelp;return FReply::Handled();}
         if(bShowHelp){if(K==EKeys::Escape)bShowHelp=false;return FReply::Handled();}
         if(bPauseMenu)
-        {if(K==EKeys::Escape||K==EKeys::P)SetPause(false);else if(K==EKeys::F)ToggleManual();else if(K==EKeys::Down||K==EKeys::Tab)PauseFocus=(PauseFocus+1)%6;else if(K==EKeys::Up)PauseFocus=(PauseFocus+5)%6;else if(K==EKeys::Enter||K==EKeys::SpaceBar)PauseActivate(PauseFocus);return FReply::Handled();}
+        {if(K==EKeys::Escape||K==EKeys::P)SetPause(false);else if(K==EKeys::F)ToggleManual();else if(K==EKeys::Down||K==EKeys::Tab)PauseFocus=(PauseFocus+1)%PauseRows;else if(K==EKeys::Up)PauseFocus=(PauseFocus+PauseRows-1)%PauseRows;else if(K==EKeys::Enter||K==EKeys::SpaceBar)PauseActivate(PauseFocus);return FReply::Handled();}
         if(K==EKeys::P){SetPause(true);return FReply::Handled();}
         // Escena de bala: cualquier tecla la salta (Esc abre la pausa; F, el avance asistido).
         if(RevealShown()){if(K==EKeys::Escape)SetPause(true);else if(K==EKeys::F)ToggleManual();else SkipReveal();return FReply::Handled();}
-        // Etapa 7: en el duelo de espectador cualquier tecla equivale a "Saltar" (Esc sigue abriendo la pausa; F, el avance asistido).
-        if(SpectatorShown()){if(K==EKeys::Escape)SetPause(true);else if(K==EKeys::F)ToggleManual();else SpectatorSkip();return FReply::Handled();}
+        if(DuelPicking()){if(K==EKeys::Escape)CancelDuelPick();else if(K==EKeys::Enter)DuelPick(Duel.ChoiceOptions.Last());return FReply::Handled();}
+        // Mientras deciden otros, cualquier tecla equivale a "Saltar" (Esc sigue abriendo la pausa; F, el avance asistido).
+        if(DuelHandShown()&&!IsLocalDecision()){if(K==EKeys::Escape)SetPause(true);else if(K==EKeys::F)ToggleManual();else SpectatorSkip();return FReply::Handled();}
         if(K==EKeys::Escape&&bFeedExpanded&&(bVictoryLog||FeedShown())){bFeedExpanded=false;FeedOffset=0;bLogHidden=true;return FReply::Handled();}
         if(K==EKeys::L&&bDuel&&LogColumnAllowed()){ToggleLog();return FReply::Handled();}
         if(K==EKeys::F){ToggleManual();return FReply::Handled();}
@@ -319,10 +336,11 @@ public:
     }
 #if WITH_DEV_AUTOMATION_TESTS
     // Engine-driven UI smoke scenarios; no debug controls are exposed in the game.
+    void PlayLocalSeat(float Speed){bAutoPlay=true;AutoPlaySpeed=Speed;}
     bool RunActionUiSmoke(const FString& Scenario)
     {
-        bManualControl=true;BotCount=3;BotDifficulty=2;LocalCast=0;RivalShuffle.Reset();bShowHelp=false;bImpactActive=false;ImpactAlpha=0;DefenseAlpha=0;
-        SetDuelCamera(0,false);SetLogHidden(false,false);SpectatorAlpha=0;SpectatorHold=0;bSpectatorResponding=false;StartDuel();Duel.Continue(0);Duel.ChooseTarget(0,1);
+        bAutoPlay=false;AutoPlaySpeed=6;bManualControl=true;BotCount=3;BotDifficulty=2;LocalCast=0;RivalShuffle.Reset();bShowHelp=false;DefenseAlpha=0;
+        SetDuelCamera(0,false);SetLogHidden(false,false);SpectatorAlpha=0;SpectatorHold=0;StartDuel();Duel.Continue(0);Duel.ChooseTarget(0,1);
         if(Scenario==TEXT("window_defense")||Scenario==TEXT("window_blocked")||Scenario==TEXT("window_quick"))
         {
             for(int32 P=0;P<Duel.PlayerCount;++P){Duel.Draw.Append(Duel.Hands[P]);Duel.Hands[P].Reset();}
@@ -344,6 +362,93 @@ public:
         }
         if(Scenario==TEXT("explosion")){SyncDuel();DiscardRemaining=0;return true;}
         if(Scenario==TEXT("fx_motion")){SyncDuel();DiscardRemaining=0;return true;}
+        if(Scenario.StartsWith(TEXT("autoplay")))
+        {SetDuelCamera(2,false);BotCount=FMath::Clamp(FCString::Atoi(*Scenario.Mid(8)),1,5);StartDuel();bAutoPlay=true;for(int32 P=0;P<Duel.PlayerCount;++P)Heard.Wounds[P]=Duel.Wounds[P]=2;return true;}
+        if(Scenario==TEXT("duel_chain")||Scenario==TEXT("duel_chain5"))
+        {
+            // Una cadena de cartas en tu defensa: dos ya resueltas, tu Steel Shield y el Outlawed que lo va a cancelar.
+            BotCount=Scenario==TEXT("duel_chain5")?5:3;StartDuel();
+            auto Take=[&](int32 Card){Duel.Draw.Remove(Card);for(int32 P=0;P<Duel.PlayerCount;++P)Duel.Hands[P].Remove(Card);};
+            for(int32 Id:{8,4,56,16})Take(Id);Duel.Discard={8,4};
+            auto& B=Controller->GetBulletRulesState();int32 Lead=INDEX_NONE;
+            for(int32 Id:B.DrawPile)if(FHookBulletDeckState::TypeOf(Id)==0){Lead=Id;break;}
+            if(Lead==INDEX_NONE)return false;
+            B.DrawPile.Remove(Lead);B.Current=Lead;B.Discard={Lead};
+            Duel.Active=1;Duel.Primary=Duel.Target=0;Duel.Targets={0};Duel.BulletType=0;Duel.Wounds[0]=1;
+            Duel.WindowPhase=EHookDuelPhase::Defense;Duel.WindowOwner=0;Duel.Phase=EHookDuelPhase::Response;Duel.Priority=2;Duel.Passes=0;Duel.Serial=204;
+            Duel.Stack={{203,0,56,{},Duel.EffectSerial},{204,1,16,{203},Duel.EffectSerial}};
+            Controller->RefreshBulletRulesPresentation();SyncDuel();DiscardRemaining=0;bManualControl=false;
+            TickSpectator(0);DuelRowTurn=Duel.Turn;DuelRowTarget=0;
+            for(int32 K=0;K<2;++K){FDuelCard C;C.Serial=201+K;C.Actor=2+K;C.Card=K?4:8;C.State=1;C.Born=C.Changed=AnimationTime-5;C.Pos=FVector2D(-1,-1);DuelRow.Add(C);}
+            TickDuelView(0);
+            return DefenseMomentWanted()&&DuelRow.Num()==4&&DuelDef==0&&DuelAtt==1&&Duel.ConservesCards();
+        }
+        if(Scenario==TEXT("duel_hit")||Scenario==TEXT("duel_block")||Scenario==TEXT("duel_pick"))
+        {
+            // hit: la bala te hiere; block: FILO la bloquea; pick: eliges en la mesa qué carta cancela tu Outlawed.
+            const bool Hit=Scenario==TEXT("duel_hit"),Pick=Scenario==TEXT("duel_pick");const int32 Def=Hit||Pick?0:2;
+            for(int32 P=0;P<Duel.PlayerCount;++P){Duel.Draw.Append(Duel.Hands[P]);Duel.Hands[P].Reset();}
+            auto Give=[&](int32 P,int32 Card){Duel.Draw.Remove(Card);if(P>=0)Duel.Hands[P].Add(Card);};
+            if(Hit)Give(0,12);else if(!Pick)Give(2,56);
+            auto& B=Controller->GetBulletRulesState();int32 Lead=INDEX_NONE;
+            for(int32 Id:B.DrawPile)if(FHookBulletDeckState::TypeOf(Id)==0){Lead=Id;break;}
+            if(Lead==INDEX_NONE)return false;
+            B.DrawPile.Remove(Lead);B.Current=Lead;B.Discard={Lead};
+            Duel.Active=1;Duel.Primary=Duel.Target=Def;Duel.Targets={Def};Duel.BulletType=0;Duel.Phase=EHookDuelPhase::AwaitDefense;
+            if(Pick)
+            {
+                for(int32 Id:{56,17,16,4})Give(-1,Id);Duel.Hands[0]={16,4};Duel.Serial=302;Duel.Priority=0;Duel.Passes=0;
+                Duel.WindowPhase=EHookDuelPhase::Defense;Duel.WindowOwner=0;Duel.Phase=EHookDuelPhase::Response;
+                Duel.Stack={{301,0,56,{},Duel.EffectSerial},{302,1,17,{301},Duel.EffectSerial}};
+            }
+            Controller->RefreshBulletRulesPresentation();SyncDuel();DiscardRemaining=0;bManualControl=false;
+            TickSpectator(0);TickDuelView(0);
+            if(!Pick)return Duel.ConservesCards()&&(Hit?DefenseMomentWanted():SpectatorWanted());
+            State.SelectCard(16);PlaySelected();
+            const bool Asking=DuelPicking()&&!HasActionChoice()&&DefenseMomentWanted()&&Duel.ChoiceOptions.Num()==2;
+            DuelZoom=1;TickDuelView(0);DiscardRemaining=0;DuelPick(DuelPickAt(DuelRow[1].Pos));
+            const bool Chosen=Duel.Stack.Num()==3&&Duel.Stack.Last().Targets.Contains(302)&&!DuelPicking();
+            UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY duel_pick asking=%d chosen=%d"),Asking,Chosen);
+            if(!Chosen)return false;
+            // Con una sola carta en juego se cancela sin preguntar.
+            {
+                const auto Stack=Duel.Stack;Duel.Stack.SetNum(1);Duel.Hands[0].Add(16);Duel.Draw.Add(17);Duel.Phase=EHookDuelPhase::Response;Duel.Priority=0;SyncDuel();DiscardRemaining=0;
+                State.SelectCard(16);PlaySelected();
+                const bool Single=!DuelPicking()&&Duel.Stack.Num()==2&&Duel.Stack.Last().Targets.Contains(301);
+                UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY duel_pick single=%d"),Single);if(!Single)return false;
+                Duel.Stack=Stack;Duel.Draw.Remove(17);
+            }
+            // Para la foto: otra vez en el momento de elegir, con el ratón sobre el Outlawed de Lecler.
+            Duel.Stack.Pop();Duel.Hands[0].Add(16);Duel.Phase=EHookDuelPhase::Response;Duel.Priority=0;DuelRow.Reset();SyncDuel();DiscardRemaining=0;
+            State.SelectCard(16);PlaySelected();TickDuelView(0);AimMouse=DuelRow[1].Pos;
+            return Asking&&Chosen&&DuelPicking()&&Duel.ConservesCards();
+        }
+        if(Scenario==TEXT("sounds"))
+        {
+            // Los que una partida entre bots no asegura: estados, barajar, elegir carta con el ratón y cerrar un panel.
+            StartDuel();SetPause(true);ObserveScreenSounds();SetPause(false);ObserveScreenSounds();
+            Hovered=0;State.SelectedCard=0;ObserveTableSounds();
+            Duel.Poison[1]=1;Duel.NoTarget[2]=true;ObserveTableSounds();
+            ++Duel.Recycles;SyncDuel();
+            auto Queued=[&](const TCHAR* Name){return SoundQueue.ContainsByPredicate([&](const FQueuedSound& Q){return Q.Name==FName(Name);});};
+            return Queued(TEXT("UiBack"))&&Queued(TEXT("CardHover"))&&Queued(TEXT("CardSelect"))&&Queued(TEXT("Poison"))&&Queued(TEXT("Token"))&&bDuelRecycling;
+        }
+        if(Scenario==TEXT("options")){ExitDuel();MenuActivate(4);return MenuScreen==3;}
+        if(Scenario==TEXT("pause_volume"))
+        {const int32 Was=EffectsStep();SetEffectsStep(4,false);SyncDuel();DiscardRemaining=0;SetPause(true);PauseFocus=3;const bool Hit=PauseAt(FVector2D(1920,PauseRowTop(3)+50))==3&&PauseAt(FVector2D(1920,PauseRowTop(7)+50))==7;SetEffectsStep(0,false);const bool Mute=FHookAudio::Effects==0;SetEffectsStep(Was,false);return Hit&&Mute;}
+        if(Scenario==TEXT("music_flow"))
+        {
+            // Menú -> partida -> menú, con sus apartados y el volumen a cero.
+            const int32 Was=MusicStep();SetMusicStep(2,false);
+            auto Run=[&](float S){for(int32 N=0;N<int32(S*20);++N)TickMusic(.05f);};
+            ExitDuel();Run(3);const bool Menu=MusicPlaying(MusicMenu)&&!MusicPlaying(MusicMatch)&&MusicFade[MusicMenu]==1;
+            StartDuel();Run(.6f);const bool Cross=MusicPlaying(MusicMenu)&&MusicPlaying(MusicMatch);
+            Run(3);const bool Match=!MusicPlaying(MusicMenu)&&MusicPlaying(MusicMatch)&&MusicDuck>.95f;
+            SetPause(true);Run(1);const bool Duck=MusicDuck<.45f;SetPause(false);Run(4);const bool Back=MusicDuck>.95f;
+            SetMusicStep(0,false);Run(.5f);const bool Mute=MusicPlaying(MusicMatch)&&FHookAudio::Music==0;SetMusicStep(Was,false);
+            UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY music_flow menu=%d cross=%d match=%d duck=%d back=%d mute=%d"),Menu,Cross,Match,Duck,Back,Mute);
+            return Menu&&Cross&&Match&&Duck&&Back&&Mute;
+        }
         if(Scenario==TEXT("menu")){ExitDuel();return MenuScreen==1;}
         if(Scenario==TEXT("setup")){ExitDuel();MenuScreen=2;BotCount=4;return true;}
         if(Scenario==TEXT("effects"))
@@ -410,6 +515,36 @@ public:
             return ShowTargetMarks()&&Duel.Primary==1&&Duel.Targets.Contains(2);
         }
         // Escena de cada bala (16/12/2026): reveal_0..reveal_9 la abren a mitad; reveal_skip la salta con una tecla; reveal_live dispara de verdad.
+        if(Scenario.StartsWith(TEXT("reveal_me")))
+        {
+            // Lecler te dispara de verdad (reveal_meN = la bala N): escena de la bala, vuelo al duelo y tu mano siempre a la vista.
+            const int32 Want=FCString::Atoi(*Scenario.Mid(9));
+            for(int32 P=0;P<Duel.PlayerCount;++P){Duel.Draw.Append(Duel.Hands[P]);Duel.Hands[P].Reset();}
+            for(int32 Id:{12,56,60,8,20}){Duel.Draw.Remove(Id);Duel.Hands[0].Add(Id);}
+            auto& B=Controller->GetBulletRulesState();int32 Lead=INDEX_NONE;
+            for(int32 Id:B.DrawPile)if(FHookBulletDeckState::TypeOf(Id)==Want){Lead=Id;break;}
+            if(Lead==INDEX_NONE)return false;
+            B.DrawPile.Remove(Lead);B.DrawPile.Add(Lead);
+            Duel.Active=1;Duel.Primary=Duel.Target=0;Duel.Targets={0};Duel.Phase=EHookDuelPhase::Attack;
+            Controller->RefreshBulletRulesPresentation();SyncDuel();DiscardRemaining=0;bManualControl=false;
+            AdvanceDuel(1);
+            return Duel.Phase==EHookDuelPhase::Revealing&&Controller->CurrentBulletType()==Want&&Duel.ConservesCards();
+        }
+        if(Scenario==TEXT("stack_cut"))
+        {
+            // Bullseyes, Outlawed contra él y otro Outlawed que anula al primero: el anulado se queda en la lista, en gris.
+            for(int32 P=0;P<Duel.PlayerCount;++P){Duel.Draw.Append(Duel.Hands[P]);Duel.Hands[P].Reset();}
+            for(int32 Id:{0,16,17})Duel.Draw.Remove(Id);
+            Duel.Active=1;Duel.Primary=Duel.Target=2;Duel.Targets={2};Duel.Serial=103;Duel.WindowPhase=EHookDuelPhase::Attack;Duel.WindowOwner=1;Duel.Phase=EHookDuelPhase::Response;Duel.Priority=0;Duel.Passes=0;
+            Duel.Stack={{101,1,0,{3},0},{102,2,16,{101},0},{103,1,17,{102},0}};SyncDuel();DiscardRemaining=0;
+            const bool Before=StackView().Num()==3;
+            for(int32 N=0;N<4;++N)Duel.PassResponse(Duel.DecisionPlayer());
+            Duel.Priority=0;SyncDuel();DiscardRemaining=0;
+            const auto View=StackView();
+            const bool Kept=View.Num()==2&&!View[0].bCut&&View[1].bCut&&View[1].Entry.Card==16&&InspectedStackIndex()==0;
+            UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY stack_cut before=%d kept=%d"),Before,Kept);
+            return Before&&Kept&&Duel.ConservesCards();
+        }
         if(Scenario.StartsWith(TEXT("reveal_")))
         {
             BotCount=3;SetDuelCamera(0,false);StartDuel();Duel.Continue(0);Duel.ChooseTarget(0,1);SyncDuel();DiscardRemaining=0;
@@ -430,12 +565,20 @@ public:
                 ArmReveal(4,1,0,0);TickReveal(.02f);RevealAlpha=1;const bool Held=RevealHolding()&&RevealShown()&&ReadingTable();
                 OnKeyDown(FGeometry(),FKeyEvent(EKeys::SpaceBar,FModifierKeysState(),0,false,0,0));
                 UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY reveal_skip held=%d after=%d"),Held,RevealHolding());
-                return Held&&!RevealHolding();
+                return Held&&RevealDropping();
             }
             if(!Arg.IsNumeric())return false;
-            const int32 Type=FCString::Atoi(*Arg);if(Type<0||Type>9||Type==2)return false;
+            const int32 Type=FCString::Atoi(*Arg);if(Type<0||Type>9)return false;
             ArmReveal(Type,1,0,0);TickReveal(.02f);
             return RevealHolding()&&ReadingTable()&&!LogColumnAllowed();
+        }
+        if(Scenario==TEXT("notarget_lost"))
+        {
+            BotCount=3;StartDuel();Duel.NoTarget[2]=true;SyncDuel();Duel.Continue(0);SyncDuel();
+            const bool Chosen=Duel.ChooseTarget(0,1);SyncDuel();
+            const FString Line=Duel.Events.IsEmpty()?FString():EventLine(Duel.Events.Num()-1);
+            UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY notarget_lost chosen=%d holder=%d line=%s"),Chosen,Duel.NoTarget[2],*Line);
+            return Chosen&&!Duel.NoTarget[2]&&Line.Contains(TEXT("pierde No Target (apuntas a"));
         }
         if(Scenario==TEXT("choice_cards")||Scenario==TEXT("choice_players"))
         {
@@ -673,24 +816,31 @@ public:
             return DefenseMomentWanted()&&CardPlayable(56)&&!CardPlayable(12)&&I!=INDEX_NONE&&MomentCardAt(MomentCardRect(I,State.Hand.Num(),56).GetCenter())==56
                 &&DefensePendingDamage()&&!OverStack(FVector2D(3000,1000));
         }
-        if(Scenario==TEXT("moment_impact_live"))
+        if(Scenario==TEXT("blast_live"))
         {
-            // Camino real: @#$%! arriba del tambor y disparo desde tu ataque; el motor resuelve y SyncDuel arma el impacto.
+            // Camino real: @#$%! arriba del tambor y disparo desde tu ataque: escena, respuestas, explosión y heridas a todos.
             auto& B=Controller->GetBulletRulesState();int32 Boom=INDEX_NONE;
             for(int32 Id:B.DrawPile)if(FHookBulletDeckState::TypeOf(Id)==2){Boom=Id;break;}
             if(Boom==INDEX_NONE)return false;
             B.DrawPile.Remove(Boom);B.DrawPile.Add(Boom);Duel.Frozen[2]=2;Duel.Wounds[1]=3;
+            for(int32 P=1;P<Duel.PlayerCount;++P){Duel.Draw.Append(Duel.Hands[P]);Duel.Hands[P].Reset();}
             Controller->RefreshBulletRulesPresentation();SyncDuel();DiscardRemaining=0;
             DuelPrimary();
             return Duel.Phase==EHookDuelPhase::Revealing&&Controller->CurrentBulletType()==2;
         }
-        if(Scenario==TEXT("moment_impact"))
+        if(Scenario==TEXT("blast"))
         {
-            Duel.Phase=EHookDuelPhase::Attack;Duel.Wounds[0]=1;Duel.Wounds[1]=3;Duel.Wounds[2]=0;Duel.Frozen[2]=2;Duel.Wounds[3]=1;
-            SyncDuel();DiscardRemaining=0;TickMoments(0);
-            Duel.Wounds[0]=2;Duel.Wounds[1]=4;Duel.Wounds[3]=2;Duel.BulletType=2;Duel.Active=1;Duel.Target=0;Duel.Phase=EHookDuelPhase::Result;
-            SyncDuel();DiscardRemaining=0;ArmImpact();TickMoments(0);
-            return bImpactActive&&ImpactHolding()&&ReadingTable()&&ImpactBefore.Alive[1]&&!Duel.Alive(1)&&ImpactBefore.Frozen[2];
+            // La explosión recién ocurrida: Lecler cae, FILO (congelado) se libra y la partida sigue.
+            auto& B=Controller->GetBulletRulesState();B.DrawPile.Remove(6);B.Current=6;B.Discard={6};
+            Duel.Active=0;Duel.Primary=Duel.Target=1;Duel.Targets={1};Duel.BulletType=2;Duel.Wounds[1]=3;Duel.Frozen[2]=2;Duel.Noon=0;
+            Duel.Phase=EHookDuelPhase::RevealResponse;Duel.RevealIndex=0;Controller->RefreshBulletRulesPresentation();SyncDuel();DiscardRemaining=0;
+            const bool Table=!DefenseMomentWanted()&&!SpectatorWanted()&&!InDefenseFlow();
+            for(int32 N=0;N<8&&Duel.Phase==EHookDuelPhase::RevealResponse;++N)Duel.Continue(Duel.DecisionPlayer());
+            SyncDuel();DiscardRemaining=0;
+            const bool Hit=Duel.Blasts==1&&Duel.Wounds[0]==1&&!Duel.Alive(1)&&Duel.Wounds[2]==0&&Duel.Wounds[3]==1;
+            const bool Kept=Controller->GetBulletRulesState().Discard.Contains(6);
+            UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY blast table=%d hit=%d kept=%d holding=%d phase=%d"),Table,Hit,Kept,BlastHolding(),int32(Duel.Phase));
+            return Table&&Hit&&Kept&&BlastHolding()&&ReadingTable()&&Controller->IsBulletRevealing()&&Duel.ConservesCards();
         }
         // Rediseño v1, etapa 7: duelo como espectador (Bot 1 dispara a Bot 2).
         if(Scenario.StartsWith(TEXT("spectator_")))
@@ -718,7 +868,8 @@ public:
             {
                 // Sin cartas para responder: "Saltar" pasa la respuesta y, con el bot decidiendo, adelanta su turno.
                 if(!Setup({4,8,12,44},EHookDuelPhase::Response))return false;
-                const bool Pass=SpectatorShown()&&!SpectatorHasResponses()&&!DefenseMomentWanted();
+                auto Playable=[&]{return State.Hand.ContainsByPredicate([&](int32 Id){return CardPlayable(Id);});};
+                const bool Pass=SpectatorShown()&&!Playable()&&!DefenseMomentWanted();
                 SpectatorSkip();const bool Passed=Duel.Priority!=0||Duel.Phase!=EHookDuelPhase::Response;
                 if(!Setup({4,8,12,44},EHookDuelPhase::Defense))return false;
                 const bool Shown=SpectatorShown()&&SpectatorRows().Num()<2&&RivalDelay>=SpectatorBeat()-.01f;
@@ -729,20 +880,20 @@ public:
             }
             if(Scenario==TEXT("spectator_respond"))
             {
-                // Bot 2 bloquea con Steel Shield y te llega la prioridad: respondes con Outlawed desde el panel.
+                // Bot 2 bloquea con Steel Shield y te llega la prioridad: juegas Outlawed desde tu mano, sin salir del duelo.
                 if(!Setup({16,12,44,4,8},EHookDuelPhase::Response))return false;
-                const TArray<int32> Big=SpectatorPlayable();
-                const bool Offer=SpectatorShown()&&Big.Num()==1&&Big[0]==16;
-                SpectatorClick(SpectatorRespondRect().GetCenter(),EKeys::LeftMouseButton);
-                const bool Table=bSpectatorResponding&&!SpectatorWanted()&&State.SelectedCard==16&&HasCardPanel();
+                const int32 At=State.Hand.IndexOfByKey(16);
+                const bool Offer=SpectatorShown()&&CardPlayable(16)&&!CardPlayable(12)&&At!=INDEX_NONE;
+                DefenseMomentClick(MomentCardRect(At,State.Hand.Num(),16).GetCenter(),EKeys::LeftMouseButton);
+                const bool Table=SpectatorWanted()&&State.SelectedCard==16&&MomentClickable(MomentMainRect().GetCenter());
                 PlaySelected();DiscardRemaining=0;
-                if(Duel.Phase==EHookDuelPhase::ActionChoice&&HasActionChoice())Duel.ChooseAction(0,101);
+                if(Duel.Phase==EHookDuelPhase::ActionChoice)Duel.ChooseAction(0,101);
                 SyncDuel();DiscardRemaining=0;TickSpectator(.016f);
                 const bool Played=Duel.Stack.Num()==2&&Duel.Stack.Last().Card==16&&Duel.Stack.Last().Targets.Contains(101);
-                const bool Back=!bSpectatorResponding&&SpectatorWanted();
+                const bool Back=SpectatorWanted();
                 UE_LOG(LogTemp,Display,TEXT("HOC_VERIFY spectator_respond offer=%d table=%d played=%d back=%d"),Offer,Table,Played,Back);
                 const bool Ok=Offer&&Table&&Played&&Back&&Duel.ConservesCards();
-                // Para la captura: el panel "Responder" antes de pulsarlo.
+                // Para la captura: tu mano con Outlawed listo, antes de jugarlo.
                 Setup({16,12,44,4,8},EHookDuelPhase::Response);
                 return Ok;
             }
@@ -783,7 +934,7 @@ public:
             Duel.Wounds[2]=4;Duel.Frozen[4]=1;Duel.NoTarget[5]=true;Duel.Wounds[1]=3;
             // El log cuenta el turno que se ve (antes quedaban las líneas de tu turno 1: "Tu personaje tiene el turno").
             Duel.Events.Reset();Duel.Log(TEXT("TURNO"),TEXT("Bot 3 tiene el turno."));Duel.Log(TEXT("ROBO"),TEXT("Bot 3 roba 1 acción."));Duel.Log(TEXT("OBJETIVO"),TEXT("Bot 3 apunta a Bot 1."));
-            for(int32 P=0;P<6;++P)PreviousWounds[P]=Duel.Wounds[P];
+            for(int32 P=0;P<6;++P){PreviousWounds[P]=Duel.Wounds[P];PreviousNoTarget[P]=Duel.NoTarget[P];}
             SyncDuel();DiscardRemaining=0;
             bool Hits=true;for(int32 P=1;P<=5;++P)Hits&=RivalAt(SeatCenter(P))==P;
             // Panel limpio: esperando a otro, el botón nombra a quien decide y no hay texto encima.
@@ -833,6 +984,9 @@ private:
 #include "BulletMomentsUi.inl"
 #include "ScreensUi.inl"
 #include "SpectatorUi.inl"
+#include "DuelViewUi.inl"
+#include "MusicUi.inl"
+#include "AudioUi.inl"
     // Rediseño v1, etapa 4: las cartas jugables suben y brillan en latón; en defensa o respuesta las demás se apagan.
     bool CardPlayable(int32 Id) const
     {
@@ -863,7 +1017,11 @@ private:
         {
             const int32 Id=State.SelectedCard;
             if(!Busy()&&Duel.Play(LocalPlayer,Id))
-            {SyncDuel();}
+            {
+                // Outlawed con una sola carta que cancelar no tiene nada que elegir (antes de SyncDuel, que deja la mesa ocupada un momento).
+                if(DuelPicking()&&Duel.ChoiceOptions.Num()==1)Duel.ChooseAction(LocalPlayer,Duel.ChoiceOptions[0]);
+                SyncDuel();
+            }
             return;
         }
         if(!Busy()&&State.Play())

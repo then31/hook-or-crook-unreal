@@ -31,6 +31,7 @@ static FQuat HookBulletDiscardTilt(){return FRotator(0,FHookTableLayout::BulletD
 #include "Engine/GameViewportClient.h"
 #include "EngineUtils.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SViewport.h"
@@ -63,10 +64,18 @@ static void RunHookQA(const TArray<FString>& Args,UWorld* World)
         FTimerHandle Handle;
         World->GetTimerManager().SetTimer(Handle,FTimerDelegate::CreateLambda([File]
         {FScreenshotRequest::RequestScreenshot(File,true,false);UE_LOG(LogTemp,Display,TEXT("HOC_QA screenshot=%s"),*File);}),FMath::Max(.1f,Delay),false);
+        // Cuarto y quinto: cuántas fotos seguidas y cada cuánto, con un bot en tu asiento a velocidad real (<nombre>_00.png…).
+        const int32 Frames=Args.Num()>3?FCString::Atoi(*Args[3]):0;const float Every=Args.Num()>4?FCString::Atof(*Args[4]):.3f;
+        if(Frames>0)Table->PlayLocalSeat(1.f);
+        for(int32 I=0;I<Frames;++I)
+        {
+            const FString Shot=FPaths::ProjectSavedDir()/TEXT("Screenshots")/FString::Printf(TEXT("%s_%02d.png"),*Args[1],I);FTimerHandle Film;
+            World->GetTimerManager().SetTimer(Film,FTimerDelegate::CreateLambda([Shot]{FScreenshotRequest::RequestScreenshot(Shot,true,false);}),.1f+I*Every,false);
+        }
     }
 }
 static FAutoConsoleCommandWithWorldAndArgs GHookQACommand(TEXT("HookOrCrook.QA"),
-    TEXT("Development capture: HookOrCrook.QA <scenario> [screenshot name] [delay seconds]"),
+    TEXT("Development capture: HookOrCrook.QA <scenario> [screenshot name] [delay seconds] [frames] [seconds between frames]"),
     FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RunHookQA));
 // Partidas de prueba guiadas desde fuera (sin foco de teclado en la ventana de PIE):
 // "HookOrCrook.Key Enter SpaceBar Two" envía esas teclas a la mesa; "HookOrCrook.Click X Y [right]" hace clic en
@@ -182,6 +191,7 @@ void AHookTableController::BeginPlay()
     Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
     SetInputMode(Mode);
     const TSharedRef<SHookFigmaTable> RulesTable=SNew(SHookFigmaTable).Controller(this);
+    StopTableMusic=[Weak=TWeakPtr<SHookFigmaTable>(RulesTable)]{if(const auto Table=Weak.Pin())Table->StopMusic();};
     TableUI=SNew(SScaleBox).Stretch(EStretch::ScaleToFit)
         [SNew(SBox).WidthOverride(3840).HeightOverride(2160)[RulesTable]];
     ConsoleCommand(TEXT("ShowFlag.Tonemapper 0"),false);
@@ -222,6 +232,8 @@ void AHookTableController::BeginPlay()
             FTimerHandle RevealTimer,HoldTimer,FinishTimer;
             GetWorldTimerManager().SetTimer(RevealTimer,FTimerDelegate::CreateWeakLambda(this,[this]
             {BulletDeck.DrawPile.Remove(6);BulletDeck.DrawPile.Add(6);RevealBullet();}),6.2f,false);
+            FTimerHandle BlastTimer;
+            GetWorldTimerManager().SetTimer(BlastTimer,FTimerDelegate::CreateWeakLambda(this,[this]{StartBlast();}),7.4f,false);
             GetWorldTimerManager().SetTimer(HoldTimer,FTimerDelegate::CreateWeakLambda(this,[this]
             {UE_LOG(LogTemp,Display,TEXT("HOC_EXPLOSION_HOLDS_REVEAL passed=%d"),IsBulletRevealing()&&!RevealBullet());}),7.7f,false);
             GetWorldTimerManager().SetTimer(FinishTimer,FTimerDelegate::CreateWeakLambda(this,[this]
@@ -252,7 +264,8 @@ void AHookTableController::EndPlay(const EEndPlayReason::Type Reason)
     if(IsValid(ActiveIllustration))ActiveIllustration->Destroy();
     if(IsValid(ActiveBulletFX))ActiveBulletFX->Destroy();
     if(IsValid(TableSignals))TableSignals->Destroy();
-    TableUI.Reset();
+    if(StopTableMusic)StopTableMusic();
+    StopTableMusic=nullptr;TableUI.Reset();
     Super::EndPlay(Reason);
 }
 
@@ -346,7 +359,7 @@ void AHookTableController::DiscardActionHand(const TArray<int32>& Ids)
             Card->SetActorEnableCollision(false);
             Card->SetAppearance(FaceMaterials[(Ids[I]/4)%FaceMaterials.Num()],BackMaterial,EdgeMaterial);
             ActionDiscardIds.Add(Ids[I]);bHasPlayedAction=true;
-            Card->StartReveal(FVector(726,0,180),HookActionDiscard(100+ActionDiscardIds.Num()*2.f),FVector2D(120,172),FHookTableLayout::ActionDiscardSize(),FSimpleDelegate());
+            Card->StartReveal(RemoteDiscardFrom,HookActionDiscard(100+ActionDiscardIds.Num()*2.f),FVector2D(120,172),FHookTableLayout::ActionDiscardSize(),FSimpleDelegate());
         }
         else
         {
@@ -418,7 +431,24 @@ FString AHookTableController::DieStatus() const
     return FHookDiceState::IsMarked(Dice->GetLastFace())?TEXT("ÉXITO"):TEXT("FALLO");
 }
 
+bool AHookTableController::DieSucceeded() const {return HasDieResult()&&FHookDiceState::IsMarked(Dice->GetLastFace());}
 bool AHookTableController::IsBulletRevealing() const {return BulletDeck.bRevealing||IsValid(ActiveIllustration);}
+void AHookTableController::SetTableZoom(float Zoom)
+{
+    ACameraActor* View=Cast<ACameraActor>(GetViewTarget());if(!View)return;
+    UCameraComponent* Camera=View->GetCameraComponent();if(!Camera)return;
+    if(TableOrthoWidth<=0)TableOrthoWidth=Camera->OrthoWidth;
+    Camera->SetOrthoWidth(TableOrthoWidth/FMath::Max(.1f,Zoom));
+}
+void AHookTableController::SetRevealOverlay(bool bOn)
+{
+    if(bRevealOverlay==bOn)return;
+    bRevealOverlay=bOn;
+    // Al apagarse, la carta 3D reaparece solo si ya terminó su vuelo; si no, aparece al terminarlo (ver RevealBullet).
+    // Invisible pero no oculta: una carta oculta deja de avanzar en su Tick y la revelación nunca terminaría.
+    if(IsValid(RevealedBullet)&&RevealedBullet->GetRootComponent()&&(bOn||!BulletDeck.bRevealing))RevealedBullet->GetRootComponent()->SetVisibility(!bOn,true);
+    if(IsValid(ActiveBulletFX)){if(bOn)ActiveBulletFX->SetActorHiddenInGame(true);else ActiveBulletFX->Destroy();}
+}
 bool AHookTableController::RevealBullet()
 {
     if(IsBulletRevealing()||BulletDeck.bRestocking||BulletDeck.DrawPile.IsEmpty()||!BulletBack||BulletMaterials.Num()!=10)return false;
@@ -440,16 +470,14 @@ bool AHookTableController::RevealBullet()
             if(IsValid(RevealedBullet))
             {
                 RevealedBullet->SetPose(RevealedBullet->GetActorLocation(),HookBulletDiscardTilt(),FHookTableLayout::BulletDiscardSize(),false);
+                if(RevealedBullet->GetRootComponent())RevealedBullet->GetRootComponent()->SetVisibility(!bRevealOverlay,true);
                 if(IsValid(ActiveRevealFX))ActiveRevealFX->Destroy();
                 if(IsValid(ActiveIllustration))ActiveIllustration->Destroy();
-                if(CurrentBulletType()==2)
-                {
-                    ActiveIllustration=GetWorld()->SpawnActor<AHookIllustratedBulletFX>(RevealedBullet->GetActorLocation()+FVector(0,0,5),RevealedBullet->GetActorRotation());
-                    UE_LOG(LogTemp,Display,TEXT("HOC_ILLUSTRATED_EXPLOSION_STARTED duration=1.45"));
-                }
-                else
+                // @#$%! estalla después, cuando todos han pasado (StartBlast).
+                if(!bRevealOverlay&&CurrentBulletType()!=2)
                 {
                     // Cada bala tiene su propia animación en la mesa (16/12/2026); no retiene el turno.
+                    // Con la escena de revelación encima no hace falta: la escena ya tiene la suya.
                     if(IsValid(ActiveBulletFX))ActiveBulletFX->Destroy();
                     ActiveBulletFX=GetWorld()->SpawnActor<AHookBulletRevealFX>(RevealedBullet->GetActorLocation()+FVector(0,0,5),RevealedBullet->GetActorRotation());
                     if(IsValid(ActiveBulletFX))ActiveBulletFX->Setup(CurrentBulletType());
@@ -514,19 +542,13 @@ void AHookTableController::ResetMatchPresentation()
     SetActionDeckVisible(true);
 }
 
-void AHookTableController::RetireCurrentBullet()
+void AHookTableController::StartBlast()
 {
-    if(!BulletDeck.RetireCurrent())return;
-    if(IsValid(RevealedBullet)){BulletDiscardActors.Remove(RevealedBullet);RevealedBullet->Destroy();}
-    RevealedBullet=BulletDiscardActors.IsEmpty()?nullptr:BulletDiscardActors.Last();
-    BulletRevealStarted=-100;
-    UE_LOG(LogTemp,Display,TEXT("HOC_BULLET_REMOVED physical=6"));
+    if(!IsValid(RevealedBullet))return;
+    if(IsValid(ActiveIllustration))ActiveIllustration->Destroy();
+    ActiveIllustration=GetWorld()->SpawnActor<AHookIllustratedBulletFX>(RevealedBullet->GetActorLocation()+FVector(0,0,5),RevealedBullet->GetActorRotation());
+    UE_LOG(LogTemp,Display,TEXT("HOC_ILLUSTRATED_EXPLOSION_STARTED duration=%.2f"),AHookIllustratedBulletFX::Duration);
 }
-
-
-
-
-
 
 bool AHookTableController::ShowRuleDie(int32 Face){return IsValid(Dice)&&Dice->RollTo(Face);}
 void AHookTableController::RefreshBulletRulesPresentation()

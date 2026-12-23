@@ -107,7 +107,7 @@
 
     // --- Fin de la partida ---
     bool bVictoryLog=false;
-    bool VictoryWanted() const {return bDuel&&MenuScreen==0&&Duel.Phase==EHookDuelPhase::Finished&&!bImpactActive&&ImpactAlpha<=0.f;}
+    bool VictoryWanted() const {return bDuel&&MenuScreen==0&&Duel.Phase==EHookDuelPhase::Finished&&!BlastHolding();}
     bool VictoryShown() const {return VictoryWanted()&&!bVictoryLog;}
     static FBox2D VictoryButtonRect(int32 Id)
     {

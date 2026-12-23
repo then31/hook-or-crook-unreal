@@ -164,7 +164,7 @@
     static FBox2D LogTabRect(){return FBox2D(FVector2D(40,1238),FVector2D(250,1292));}
     static FBox2D LogAllRect(){return FBox2D(FVector2D(262,1238),FVector2D(400,1292));}
     // Se oculta solo en los momentos a pantalla completa y con el explorador de descartes abierto.
-    bool LogColumnAllowed() const {return bDuel&&InspectSlot==INDEX_NONE&&!DefenseMomentShown()&&!SpectatorShown()&&!ImpactShown()&&!RevealShown()&&!VictoryShown();}
+    bool LogColumnAllowed() const {return bDuel&&InspectSlot==INDEX_NONE&&!DefenseMomentShown()&&!SpectatorShown()&&!RevealShown()&&!VictoryShown();}
     // La pestaña REGISTRO, "Ver todo" y la tira de eventos se reemplazan por el historial siempre visible.
     bool LogTabsShown() const {return false;}
     bool FeedShown() const {return bDuel&&FeedSlide>.001f&&(LogColumnAllowed()||bVictoryLog);}
@@ -237,22 +237,26 @@
     }
     static bool OverPauseButton(FVector2D P){return MenuButtonRect().IsInside(P);}
     void SetPause(bool Open){bPauseMenu=Open;PauseFocus=0;Hovered=INDEX_NONE;AutoAdvanceWait=0;}
-    static float PauseRowTop(int32 I){return 712.f+I*146.f;}
+    static constexpr int32 PauseRows=8;
+    static float PauseRowTop(int32 I){return 708.f+I*131.f;}
+    static constexpr float PauseRowH=106;
     int32 PauseAt(FVector2D P) const
     {
         if(P.X<1420||P.X>2420)return INDEX_NONE;
-        // Etapa 7: seis filas (se suma "Cámara de duelo").
-        for(int32 I=0;I<6;++I)if(P.Y>=PauseRowTop(I)&&P.Y<=PauseRowTop(I)+116)return I;
+        for(int32 I=0;I<PauseRows;++I)if(P.Y>=PauseRowTop(I)&&P.Y<=PauseRowTop(I)+PauseRowH)return I;
         return INDEX_NONE;
     }
     void PauseActivate(int32 I)
     {
+        if(I>0)Sfx(TEXT("UiClick"),.6f);
         if(I==0)SetPause(false);
         else if(I==1)ToggleManual();
         else if(I==2)SetDuelCamera((DuelCamera+1)%3);
-        else if(I==3)bShowHelp=true;
-        else if(I==4){SetPause(false);ExitDuel();}
-        else if(I==5)UKismetSystemLibrary::QuitGame(Controller.Get(),Controller.Get(),EQuitPreference::Quit,false);
+        else if(I==3)SetEffectsStep((EffectsStep()+1)%(VolumeSteps+1));
+        else if(I==4)SetMusicStep((MusicStep()+1)%(VolumeSteps+1));
+        else if(I==5)bShowHelp=true;
+        else if(I==6){SetPause(false);ExitDuel();}
+        else if(I==7)UKismetSystemLibrary::QuitGame(Controller.Get(),Controller.Get(),EQuitPreference::Quit,false);
     }
     void DrawPauseButton(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
@@ -263,15 +267,15 @@
         // Rediseño v1 (verificación): paleta del saloon y fuentes del rediseño, como las pantallas de la etapa 6.
         // La geometría de los botones no cambia (PauseAt).
         FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(),FCoreStyle::Get().GetBrush("WhiteBrush"),ESlateDrawEffect::None,Hex(TEXT("0A0503"),.82f));
-        FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(1240,1340),FSlateLayoutTransform(FVector2D(1300,410))),&SetupPanelBrush,ESlateDrawEffect::None,Fill(SetupPanelBrush));
+        FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(1240,1486),FSlateLayoutTransform(FVector2D(1300,410))),&SetupPanelBrush,ESlateDrawEffect::None,Fill(SetupPanelBrush));
         GlowText(G,E,L+2,TEXT("Pausa"),Pirata(140),1920,430,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),10,Hex(TEXT("FF6A2A")),16,1.f);
         auto Centered=[&](int32 Layer,const FString& T,const FSlateFontInfo& F,float CenterY,FLinearColor C){const FVector2D S=Measure(T,F);TextAt(G,E,Layer,T,F,FVector2D(1920-S.X*.5f,CenterY-S.Y*.5f),C);};
         Centered(L+2,TEXT("La partida espera por ti"),Barlow(42,500),652,Hex(TEXT("D9C3A0")));
-        Centered(L+2,TEXT("Asistido: continúa solo cuando no tienes respuestas legales"),Barlow(32,500),1660,Hex(TEXT("A8916E")));
-        const FString Labels[]={TEXT("Continuar partida"),bManualControl?TEXT("Control manual · F"):TEXT("Avance asistido · F"),FString::Printf(TEXT("Cámara de duelo · %s"),DuelCameraLabel(DuelCamera)),TEXT("Ayuda y controles · F1"),TEXT("Volver al menú principal"),TEXT("Salir del juego")};
-        for(int32 I=0;I<6;++I)
+        Centered(L+2,TEXT("Asistido: continúa solo cuando no tienes respuestas legales"),Barlow(32,500),1806,Hex(TEXT("A8916E")));
+        const FString Labels[]={TEXT("Continuar partida"),bManualControl?TEXT("Control manual · F"):TEXT("Avance asistido · F"),FString::Printf(TEXT("Cámara de duelo · %s"),DuelCameraLabel(DuelCamera)),FString::Printf(TEXT("Volumen de efectos · %s"),*EffectsLabel(EffectsStep())),FString::Printf(TEXT("Volumen de música · %s"),*MusicLabel(MusicStep())),TEXT("Ayuda y controles · F1"),TEXT("Volver al menú principal"),TEXT("Salir del juego")};
+        for(int32 I=0;I<PauseRows;++I)
         {
-            const bool Focus=PauseFocus==I;const FBox2D R(FVector2D(1420,PauseRowTop(I)),FVector2D(2420,PauseRowTop(I)+116));
+            const bool Focus=PauseFocus==I;const FBox2D R(FVector2D(1420,PauseRowTop(I)),FVector2D(2420,PauseRowTop(I)+PauseRowH));
             if(I==0){DrawPowderButton(G,E,L+2,R,Labels[I],Focus,1.f,70.f);continue;}
             const FSlateBrush& B=Focus?MenuSecondaryHoverBrush:MenuSecondaryBrush;
             FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&B,ESlateDrawEffect::None,Fill(B));

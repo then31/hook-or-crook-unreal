@@ -27,9 +27,8 @@ struct FHookSimulationRun
             else {Command=D.Phase==EHookDuelPhase::ActionChoice?TEXT("bot_choice"):TEXT("continue");Moved=D.Continue(Actor);}
             ++R.Steps;
             if(Record)R.Trace+=FString::Printf(TEXT("%d,%d,%d,%d,%s,%d\n"),R.Steps,Turn,Phase,Actor,*Command,Value);
-            if(D.bRetireBullet){if(!B.RetireCurrent())R.Conserved=false;D.bRetireBullet=false;}
             TSet<int32> Seen;
-            for(const auto* Pile:{&B.DrawPile,&B.Discard,&B.Removed})for(int32 Id:*Pile){if(Id<0||Id>=14||Seen.Contains(Id))R.Conserved=false;Seen.Add(Id);}
+            for(const auto* Pile:{&B.DrawPile,&B.Discard})for(int32 Id:*Pile){if(Id<0||Id>=14||Seen.Contains(Id))R.Conserved=false;Seen.Add(Id);}
             if(Seen.Num()!=14||!D.ConservesCards())R.Conserved=false;
             if(!Moved){R.Stalled=true;break;}
             D.RollFaces.Reset();D.PublicDiscards.Reset();

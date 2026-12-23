@@ -21,7 +21,7 @@ struct FHookLocalDuel
     int32 PlayerCount=2,Difficulty=1;
     int32 Active=0,Target=INDEX_NONE,Primary=INDEX_NONE,Winner=INDEX_NONE,Turn=1,Recycles=0;
     int32 BulletType=0,BiteChooser=INDEX_NONE;
-    bool bBlocked=false,bSecondary=false,bRetireBullet=false;
+    bool bBlocked=false,bSecondary=false;
     EHookDuelPhase Phase=EHookDuelPhase::AwaitTurn;
     FRandomStream Random,BotRandom;
     int32 MatchSeed=1,StartingPlayer=0;
@@ -157,7 +157,7 @@ struct FHookLocalDuel
     {
         if((Phase!=EHookDuelPhase::Attack&&Phase!=EHookDuelPhase::ExtraShot)||P!=Active||!Alive(Primary))return false;
         for(int32 I=0;I<PlayerCount;++I)KnownTopBullet[I]=INDEX_NONE;
-        bBlocked=bSecondary=bRetireBullet=bSnakeDamage=bPrevented=false;Phase=EHookDuelPhase::Revealing;Message=TEXT("Revelando bala...");return true;
+        bBlocked=bSecondary=bSnakeDamage=bPrevented=false;Phase=EHookDuelPhase::Revealing;Message=TEXT("Revelando bala...");return true;
     }
     bool BulletReady(int32 Type=0)
     {

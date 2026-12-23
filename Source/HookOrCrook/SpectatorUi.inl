@@ -3,7 +3,6 @@
     // 0: "Siempre" (por defecto), 1: "Solo cuando me afecta", 2: "Rápida". Se guarda en GameUserSettings.
     int32 DuelCamera=0;
     float SpectatorAlpha=0,SpectatorHold=0,SpectatorFigureAge=10;
-    bool bSpectatorResponding=false;
     int32 SpectatorDefender=INDEX_NONE,SpectatorAttacker=INDEX_NONE,SpectatorKey=INDEX_NONE,SpectatorBeatKey=INDEX_NONE,SpectatorShotTurn=-1;
     int32 SpectatorStartWounds[6]={},SpectatorLastDefense[6]={-1,-1,-1,-1,-1,-1};
     TArray<int32> SpectatorOrder;
@@ -18,9 +17,9 @@
     static const TCHAR* DuelCameraNote(int32 V)
     {
         static const TCHAR* Notes[]={
-            TEXT("Cada bala tiene su escena y todos los disparos se ven en el duelo a pantalla completa."),
-            TEXT("Solo la escena de la bala y la ventana de defensa cuando la bala te apunta a ti."),
-            TEXT("La escena de cada bala y el duelo de espectador duran la mitad.")};
+            TEXT("Cada bala tiene su escena y la cámara se acerca a la mesa en todos los disparos."),
+            TEXT("Solo la escena de la bala y el duelo cuando la bala te apunta a ti."),
+            TEXT("La escena de cada bala y los duelos duran la mitad.")};
         return Notes[FMath::Clamp(V,0,2)];
     }
     void LoadDuelCamera()
@@ -35,25 +34,37 @@
     }
 
     // --- Estado ---
+    // La bala ya se leyó y todos pueden jugar cartas rápidas: el duelo ya está abierto, no se vuelve a la mesa entre medias.
+    bool RevealFlow() const
+    {
+        if(!bDuel||Duel.BulletType==2||Duel.BulletType==7)return false;
+        EHookDuelPhase W=Duel.Phase;if(W==EHookDuelPhase::ActionChoice)W=Duel.ChoiceReturn;if(W==EHookDuelPhase::Response)W=Duel.WindowPhase;
+        return W==EHookDuelPhase::RevealResponse;
+    }
+    // Quién desvió el disparo que se está viendo (una bala recién revelada no la ha desviado nadie).
+    int32 ShotSender() const {return RevealFlow()?INDEX_NONE:Duel.Sender;}
+    int32 ShotAttacker() const {const int32 From=ShotSender();return Duel.bSnakeDamage&&!RevealFlow()?INDEX_NONE:From==INDEX_NONE?Duel.Active:From;}
     // Fases de la defensa de una bala (también la ronda de Outlawed abierta durante esa defensa).
     bool InDefenseFlow() const
     {
         if(!bDuel||!Duel.Valid(Duel.Target))return false;
+        if(Duel.BulletType==2&&!Duel.bSecondary&&!Duel.bSnakeDamage)return false; // @#$%! alcanza a todos: se ve en la mesa entera
+        if(RevealFlow())return true;
         const EHookDuelPhase P=Duel.Phase;
         if(P==EHookDuelPhase::AwaitDefense||P==EHookDuelPhase::Defense||P==EHookDuelPhase::Retaliation||P==EHookDuelPhase::BiteTarget)return true;
         EHookDuelPhase W=P==EHookDuelPhase::ActionChoice?Duel.ChoiceReturn:P;
         if(W==EHookDuelPhase::Response)W=Duel.WindowPhase;
-        return (P==EHookDuelPhase::Response||P==EHookDuelPhase::ActionChoice)&&(W==EHookDuelPhase::Defense||W==EHookDuelPhase::AwaitDefense);
+        return (P==EHookDuelPhase::Response||P==EHookDuelPhase::ActionChoice)&&(W==EHookDuelPhase::Defense||W==EHookDuelPhase::AwaitDefense||W==EHookDuelPhase::Retaliation);
     }
     bool SpectatorPhase() const {return bDuel&&MenuScreen==0&&InDefenseFlow()&&Duel.Target!=LocalPlayer;}
     bool SpectatorWanted() const
     {
-        return DuelCamera!=1&&!bSpectatorResponding&&SpectatorPhase()&&!TableAiming()&&!HandChoosing()&&!HasActionChoice()
-            &&InspectSlot==INDEX_NONE&&!bImpactActive&&Controller.IsValid()&&!Controller->IsBulletRevealing()&&!RevealHolding();
+        return DuelCamera!=1&&SpectatorPhase()&&!FHookUiAdvancePolicy::PendingMiss(Duel)&&!TableAiming()&&!HandChoosing()&&!HasActionChoice()
+            &&InspectSlot==INDEX_NONE&&Controller.IsValid()&&!Controller->IsBulletRevealing()&&!RevealCovering();
     }
     // Entre dos objetivos de la misma bala el duelo no se cierra: un instante sin fase de defensa no lo baja.
     bool SpectatorKeep() const
-    {return SpectatorWanted()||(SpectatorHold>0&&bDuel&&MenuScreen==0&&DuelCamera!=1&&!bSpectatorResponding&&!IsLocalDecision()&&!bImpactActive&&Duel.Phase!=EHookDuelPhase::Finished);}
+    {return SpectatorWanted()||(SpectatorHold>0&&bDuel&&MenuScreen==0&&DuelCamera!=1&&!IsLocalDecision()&&!BlastHolding()&&Duel.Phase!=EHookDuelPhase::Finished);}
     bool SpectatorShown() const {return SpectatorAlpha>.5f&&SpectatorKeep();}
     float SpectatorBeat() const {return DuelCamera==2?1.1f:2.2f;}
     void ResetSpectatorShot()
@@ -71,12 +82,11 @@
         if(Delta>0)SpectatorResults.Add(P,FString::Printf(TEXT("−%d"),Delta));
         else if(Card==9||Card==15)SpectatorResults.Add(P,TEXT("desvió"));
         else if(Duel.BulletRecipients.Contains(P))SpectatorResults.Add(P,Card==14?TEXT("bloqueó"):Card==5?TEXT("esquivó"):TEXT("sin daño"));
+        if(const FString* Result=SpectatorResults.Find(P))SetDuelOutcome(P,*Result);
     }
     void TickSpectator(float Delta)
     {
-        if(!bDuel){SpectatorAlpha=0;SpectatorHold=0;bSpectatorResponding=false;return;}
-        // "Responder" abre la mesa; el duelo vuelve cuando tu carta deja de ser tu decisión.
-        if(bSpectatorResponding&&(!IsLocalDecision()||!SpectatorPhase()))bSpectatorResponding=false;
+        if(!bDuel){SpectatorAlpha=0;SpectatorHold=0;return;}
         if(Duel.Phase==EHookDuelPhase::Revealing||Duel.Turn!=SpectatorShotTurn){ResetSpectatorShot();SpectatorShotTurn=Duel.Turn;}
         const int32 Key=InDefenseFlow()?Duel.Target*100000+Duel.EffectSerial:INDEX_NONE;
         if(Key!=SpectatorKey)
@@ -91,20 +101,22 @@
             }
             if(Key==INDEX_NONE)SpectatorDefender=INDEX_NONE;
         }
-        if(Key!=INDEX_NONE)SpectatorAttacker=Duel.bSnakeDamage?INDEX_NONE:Duel.EffectSender();
+        if(Key!=INDEX_NONE)SpectatorAttacker=ShotAttacker();
+        // Curarse antes de que la bala actúe no cuenta como resultado del disparo.
+        if(RevealFlow()&&Duel.Valid(Duel.Target))SpectatorStartWounds[Duel.Target]=Duel.Wounds[Duel.Target];
         // La carta de defensa que jugó el defensor (para el resultado de la fila de objetivos).
         for(const auto& A:Duel.Stack)if(Duel.Valid(A.Actor)&&A.Actor==Duel.Target){const int32 T=A.Card/4;if(T==5||T==9||T==14||T==15)SpectatorLastDefense[A.Actor]=T;}
         const bool Wanted=SpectatorWanted();
         // Mismo temporizador de los bots, con un compás más largo en la decisión del defensor para leer el duelo.
         if(Wanted&&!IsLocalDecision()&&Duel.Phase==EHookDuelPhase::Defense)
-        {const int32 BeatKey=Key;if(BeatKey!=SpectatorBeatKey){SpectatorBeatKey=BeatKey;RivalDelay=FMath::Max(RivalDelay,SpectatorBeat());}}
+        {const int32 BeatKey=Key;if(BeatKey!=SpectatorBeatKey){SpectatorBeatKey=BeatKey;RivalDelay=RivalDelayTotal=FMath::Max(RivalDelay,SpectatorBeat());}}
         SpectatorHold=Wanted?.35f:FMath::Max(0.f,SpectatorHold-Delta);
         const bool Keep=SpectatorKeep();
         if(DuelCamera==2&&Keep)SpectatorAlpha=1;
         else SpectatorAlpha=FMath::Clamp(SpectatorAlpha+(Keep?1.f:-1.f)*Delta/.3f,0.f,1.f);
         SpectatorFigureAge+=Delta;
-        // Con el duelo encima no hay carta bajo el cursor (si no, el avance asistido esperaría una lectura).
-        if(SpectatorShown())Hovered=INDEX_NONE;
+        // Mirando un duelo solo se levantan las cartas que puedes jugar (si no, el avance asistido esperaría una lectura).
+        if(SpectatorShown()&&!CardPlayable(Hovered))Hovered=INDEX_NONE;
     }
     int32 SpectatorShownDefender() const {return Duel.Valid(Duel.Target)&&Duel.Target!=LocalPlayer&&InDefenseFlow()?Duel.Target:SpectatorDefender;}
 
@@ -135,130 +147,60 @@
         return Rows;
     }
 
-    // --- Tu panel de respuesta y la barra de avance ---
-    static FBox2D SpectatorPanelRect(){return FBox2D(FVector2D(960,1570),FVector2D(2880,1890));}
-    static FBox2D SpectatorRespondRect(){return FBox2D(FVector2D(2440,1666),FVector2D(2840,1810));}
-    static FBox2D SpectatorBarRect(){return FBox2D(FVector2D(960,1910),FVector2D(2880,1996));}
-    static FBox2D SpectatorSkipRect(){return FBox2D(FVector2D(2640,1920),FVector2D(2866,1986));}
-    TArray<int32> SpectatorPlayable() const {TArray<int32> Out;for(int32 Id:State.Hand)if(CardPlayable(Id))Out.Add(Id);return Out;}
-    bool SpectatorHasResponses() const {return !SpectatorPlayable().IsEmpty();}
-    FBox2D SpectatorBigCardRect(int32 I) const {const float W=170,H=240,X=1240+I*(W+22);return FBox2D(FVector2D(X,1630),FVector2D(X+W,1630+H));}
-    int32 SpectatorCardAt(FVector2D P) const
-    {const TArray<int32> Big=SpectatorPlayable();for(int32 I=0;I<Big.Num();++I)if(SpectatorBigCardRect(I).IsInside(P))return Big[I];return INDEX_NONE;}
-    bool SpectatorClickable(FVector2D P) const
-    {return SpectatorSkipRect().IsInside(P)||(SpectatorHasResponses()&&(SpectatorRespondRect().IsInside(P)||SpectatorCardAt(P)!=INDEX_NONE));}
+    // --- Avance ---
     // Lo que falta para que siga solo: el bot que decide o el avance asistido (UiAdvancePolicy). false si espera tu decisión.
     bool SpectatorCountdown(float& Remaining,float& Total) const
     {
-        if(!IsLocalDecision()){Total=Duel.Phase==EHookDuelPhase::Defense?SpectatorBeat():1.25f;Remaining=FMath::Max(0.f,RivalDelay);return true;}
-        if(FHookUiAdvancePolicy::CanAdvance(Duel,LocalPlayer,bManualControl)){Total=.8f;Remaining=FMath::Max(0.f,.8f-AutoAdvanceWait);return true;}
+        if(!IsLocalDecision()){Total=FMath::Max(.01f,RivalDelayTotal);Remaining=FMath::Max(0.f,RivalDelay);return true;}
+        if(FHookUiAdvancePolicy::CanAdvance(Duel,LocalPlayer,bManualControl)){Total=FHookUiAdvancePolicy::Delay(Duel);Remaining=FMath::Max(0.f,Total-AutoAdvanceWait);return true;}
         Total=1;Remaining=0;return false;
     }
     // "Saltar" (o cualquier tecla) equivale a pasar.
     void SpectatorSkip()
     {
         if(Busy())return;
+        if(DuelPicking()){CancelDuelPick();return;}
         if(IsLocalDecision()){State.Cancel();AdvanceDuel(LocalPlayer);return;}
         RivalDelay=0;
     }
-    void SpectatorRespond(int32 Card=INDEX_NONE)
-    {
-        const TArray<int32> Big=SpectatorPlayable();if(Big.IsEmpty())return;
-        bSpectatorResponding=true;Hovered=INDEX_NONE;
-        // Se abre la mesa normal con la carta ya elegida si hay una sola (o la que tocaste).
-        if(Card!=INDEX_NONE&&Big.Contains(Card))State.SelectCard(Card);
-        else if(Big.Num()==1)State.SelectCard(Big[0]);
-        else State.Cancel();
-    }
-    void SpectatorClick(FVector2D P,const FKey& Button)
-    {
-        if(Button!=EKeys::LeftMouseButton)return;
-        if(SpectatorSkipRect().IsInside(P)){SpectatorSkip();return;}
-        if(!SpectatorHasResponses())return;
-        if(SpectatorRespondRect().IsInside(P)){SpectatorRespond();return;}
-        const int32 Card=SpectatorCardAt(P);if(Card!=INDEX_NONE)SpectatorRespond(Card);
-    }
-
     // --- Dibujo ---
+    FSlateRoundedBoxBrush SpectatorDotBrush{FLinearColor::White,7.f};
     FSlateRoundedBoxBrush SpectatorPillBrush{Hex(TEXT("1B0D09"),.9f),40.f,Hex(TEXT("8A6A3E")),2.5f};
     FSlateRoundedBoxBrush SpectatorRowPanelBrush{Hex(TEXT("1B0D09"),.9f),24.f,Hex(TEXT("7A5A2E")),2.5f};
-    FSlateRoundedBoxBrush SpectatorGoldBase{Hex(TEXT("A77A2C")),22.f,Hex(TEXT("FFE3A0"),.0f),0.f};
-    FSlateRoundedBoxBrush SpectatorGoldTop{Hex(TEXT("E8B84A")),22.f};
-    FSlateRoundedBoxBrush SpectatorGoldHover{Hex(TEXT("FFD27A")),22.f};
-    FSlateRoundedBoxBrush SpectatorSkipBrush{Hex(TEXT("2A130C")),16.f,Hex(TEXT("C9973A")),2.5f};
-    FSlateRoundedBoxBrush SpectatorSkipHoverBrush{Hex(TEXT("3A1C10")),16.f,Hex(TEXT("FFCF6A")),3.f};
     FString SpectatorTitle(int32 Def,int32 Att) const
     {
         const FString D=Who(Def);
         if(Duel.bSecondary)return FString::Printf(TEXT("%s recibe la mordida"),*D);
         if(Duel.bSnakeDamage)return FString::Printf(TEXT("La serpiente muerde a %s"),*D);
-        if(Duel.Sender!=INDEX_NONE&&Duel.Valid(Duel.Sender))
+        if(Duel.Valid(ShotSender()))
             return Duel.Sender==LocalPlayer?FString::Printf(TEXT("Desvías el disparo a %s"),*D):FString::Printf(TEXT("%s desvía el disparo a %s"),*Who(Duel.Sender),*D);
         if(!Duel.Valid(Att))return FString::Printf(TEXT("El disparo alcanza a %s"),*D);
         return Att==LocalPlayer?FString::Printf(TEXT("Disparas a %s"),*D):FString::Printf(TEXT("%s dispara a %s"),*Who(Att),*D);
-    }
-    void DrawSpectatorMoment(const FGeometry& G,FSlateWindowElementList& E,int32 L,float Alpha) const
-    {
-        const auto White=FCoreStyle::Get().GetBrush("WhiteBrush");
-        const int32 Def=SpectatorShownDefender();if(!Duel.Valid(Def))return;
-        const int32 Att=SpectatorAttacker;
-        // Fondo: radial apagado (#3A1512 → #1A0A08 → #0A0404) y una sola franja roja a −8° al 40 %.
-        FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(),White,ESlateDrawEffect::None,Hex(TEXT("0A0404"),Alpha));
-        for(int32 K=0;K<6;++K)
-        {
-            const float T=K/5.f;const FVector2D Size=FVector2D(4600,3000)*(1.f-T*.62f);
-            const FLinearColor C=FMath::Lerp(Hex(TEXT("1A0A08")),Hex(TEXT("3A1512")),T);
-            FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(Size,FSlateLayoutTransform(FVector2D(1920,1000)-Size*.5f)),&CircleBrush,ESlateDrawEffect::None,FLinearColor(C.R,C.G,C.B,(.35f+.13f*K)*Alpha));
-        }
-        FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(5200,250),FSlateLayoutTransform(FVector2D(-680,1000)),FSlateRenderTransform(TQuat2<float>(FMath::DegreesToRadians(-8.f))),FVector2f(.5f,.5f)),White,ESlateDrawEffect::None,Hex(TEXT("B3261A"),.4f*Alpha));
-        // Figuras: el defensor a la izquierda y el atacante espejado a la derecha; entre objetivos, fundido de 0,2 s.
-        const bool Quick=DuelCamera==2;
-        const float Ease=Quick?1.f:1-FMath::Pow(1-Alpha,3.f),Slide=(1-Ease)*120.f;
-        const float FigA=Alpha*FMath::Clamp(SpectatorFigureAge/.2f,0.f,1.f);
-        DrawFigure(G,E,L+1,CastOf(Def),96-Slide,336,1824,false,FLinearColor::Transparent,FigA,.9f);
-        if(Duel.Valid(Att)&&Att!=Def)DrawFigure(G,E,L+1,CastOf(Att),2712+Slide,240,1920,true,Hex(TEXT("FF3B2E"),.32f),FigA,.92f);
-        // Franjas de cine (134 arriba y abajo).
-        FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(3840,134),FSlateLayoutTransform(FVector2D(0,0))),White,ESlateDrawEffect::None,FLinearColor(0,0,0,Alpha));
-        FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(3840,134),FSlateLayoutTransform(FVector2D(0,2026))),White,ESlateDrawEffect::None,FLinearColor(0,0,0,Alpha));
-        // Títulos.
-        // En tu propio disparo no estás "mirando": la cabecera lo dice.
-        const FString Kicker=FString::Printf(TEXT("TURNO %d · %s"),FMath::Max(1,Duel.Turn),Att!=LocalPlayer?TEXT("ESTÁS MIRANDO"):Duel.Active==LocalPlayer?TEXT("TU DISPARO"):TEXT("DESVÍAS LA BALA"));
-        const FSlateFontInfo KF=SpacedBarlow(41,700);const FVector2D KS=Measure(Kicker,KF);
-        TextAt(G,E,L+3,Kicker,KF,FVector2D(1920-KS.X*.5f,166),Hex(TEXT("D9B48A"),Alpha));
-        const FString Title=SpectatorTitle(Def,Att);
-        // Con el panel de objetivos (x 2832) el título centrado no puede pasar de ~1740 px o queda tapado.
-        const float TitleMaxW=SpectatorRows().Num()>=2?2*(2832.f-40.f-1920.f):2300.f;
-        float TPx=144;FSlateFontInfo TF=Pirata(TPx);while(TPx>72&&Measure(Title,TF).X>TitleMaxW){TPx-=4;TF=Pirata(TPx);}
-        GlowText(G,E,L+3,Title,TF,1920,166+KS.Y+2,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),8,Hex(TEXT("D8402A")),12,Alpha);
-        // Bala revelada: 624 x 864, girada −3° (la textura lleva margen para el brillo: 768 → 928).
-        const int32 Type=FMath::Clamp(Duel.BulletType,0,9);
-        const FVector2D BulletC(1920,440+432);
-        if(BulletFaceBrushes.IsValidIndex(Type)&&BulletFaceBrushes[Type].GetResourceObject())
-        {
-            const float Scale=(624.f/768.f)*(.94f+.06f*Ease);const FVector2D Size=FVector2D(928,1216)*Scale;
-            FSlateDrawElement::MakeBox(E,L+4,G.ToPaintGeometry(Size,FSlateLayoutTransform(BulletC-Size*.5f),FSlateRenderTransform(TQuat2<float>(FMath::DegreesToRadians(-3.f))),FVector2f(.5f,.5f)),&BulletFaceBrushes[Type],ESlateDrawEffect::None,FLinearColor(1,1,1,Alpha));
-        }
-        DrawSpectatorStatus(G,E,L+5,Def,Alpha);
-        DrawSpectatorTargets(G,E,L+5,Alpha);
-        DrawSpectatorPanel(G,E,L+5,Alpha);
-        DrawTopButtons(G,E,L+8,false);
     }
     // Píldora bajo la bala: "<defensor> elige su defensa" con puntos animados, o la carta que acaban de jugar.
     void DrawSpectatorStatus(const FGeometry& G,FSlateWindowElementList& E,int32 L,int32 Def,float Alpha) const
     {
         FString Text;int32 Card=INDEX_NONE;bool bDots=false;
         const bool Window=Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::ActionChoice;
-        if(Window&&!Duel.Stack.IsEmpty())
+        if(DuelPicking())Text=TEXT("Toca la carta que quieres cancelar · Esc para volver");
+        else if(Window&&!Duel.Stack.IsEmpty())
         {
             const auto& A=Duel.Stack.Last();Card=A.Card;
             Text=A.Actor==LocalPlayer?FString::Printf(TEXT("Juegas %s"),FHookActionCardInfo::ForId(A.Card).Name):FString::Printf(TEXT("%s juega %s"),*Who(A.Actor),FHookActionCardInfo::ForId(A.Card).Name);
+            // Contra quién (o, con Outlawed, contra qué carta).
+            if(!A.Targets.IsEmpty())
+            {
+                if(A.Card/4!=4){if(Duel.Valid(A.Targets[0]))Text+=A.Targets[0]==LocalPlayer?FString(TEXT(" contra ti")):TEXT(" contra ")+Who(A.Targets[0]);}
+                else for(const auto& Other:Duel.Stack)if(Other.Serial==A.Targets[0])Text+=FString(TEXT(" contra "))+FHookActionCardInfo::ForId(Other.Card).Name;
+            }
         }
-        else if(Duel.Phase==EHookDuelPhase::Retaliation)Text=FString::Printf(TEXT("%s recibe el impacto"),*Who(Def));
-        else if(Duel.Phase==EHookDuelPhase::BiteTarget)Text=FString::Printf(TEXT("%s elige a quién morder"),*Who(Def));
-        else {Text=FString::Printf(TEXT("%s elige su defensa"),*Who(Def));bDots=true;}
+        else if(Duel.Phase==EHookDuelPhase::Retaliation)Text=Def==LocalPlayer?FString(TEXT("Recibes el impacto")):FString::Printf(TEXT("%s recibe el impacto"),*Who(Def));
+        else if(Duel.Phase==EHookDuelPhase::BiteTarget)Text=Def==LocalPlayer?FString(TEXT("Eliges a quién morder")):FString::Printf(TEXT("%s elige a quién morder"),*Who(Def));
+        else if(RevealFlow()){Text=TEXT("¿Alguien responde a la bala?");bDots=true;}
+        else {Text=Def==LocalPlayer?FString(TEXT("Eliges tu defensa")):FString::Printf(TEXT("%s elige su defensa"),*Who(Def));bDots=true;}
         const FSlateFontInfo F=Barlow(44,600);const FVector2D S=Measure(Text,F);
         const float Thumb=Card!=INDEX_NONE?96.f:0.f,DotsW=bDots?84.f:0.f;
-        const float W=S.X+Thumb+DotsW+(Thumb>0?26:0)+96,H=Card!=INDEX_NONE?150.f:96.f,X=1920-W*.5f,Y=1350;
+        const float W=S.X+Thumb+DotsW+(Thumb>0?26:0)+96,H=Card!=INDEX_NONE?150.f:96.f,X=1920-W*.5f,Y=1250;
         MomentBox(G,E,L,FBox2D(FVector2D(X,Y),FVector2D(X+W,Y+H)),SpectatorPillBrush,Alpha);
         float TX=X+48;
         if(Card!=INDEX_NONE)
@@ -273,14 +215,14 @@
         {
             const float Phase=FMath::Fmod(float(AnimationTime)*2.2f-K*.33f,1.f);const float A=.3f+.7f*FMath::Clamp(FMath::Sin(Phase*PI),0.f,1.f);
             const FVector2D C(TX+S.X+24+K*26,Y+H*.5f+8);
-            FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(14,14),FSlateLayoutTransform(C-FVector2D(7,7))),&CircleBrush,ESlateDrawEffect::None,Hex(TEXT("E8B84A"),A*Alpha));
+            FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(14,14),FSlateLayoutTransform(C-FVector2D(7,7))),&SpectatorDotBrush,ESlateDrawEffect::None,Hex(TEXT("E8B84A"),A*Alpha));
         }
     }
-    // Panel arriba a la derecha (x 2832, y 202, ancho 720), solo si la bala tiene más de un objetivo.
+    // Panel bajo la placa de quien ataca (a la derecha está el panel de acciones), solo si la bala tiene más de un objetivo.
     void DrawSpectatorTargets(const FGeometry& G,FSlateWindowElementList& E,int32 L,float Alpha) const
     {
         const TArray<FSpectatorRow> Rows=SpectatorRows();if(Rows.Num()<2)return;
-        const float X=2832,W=720,RowH=118,Top=202;
+        const float X=160,W=720,RowH=118,Top=1310;
         const FBox2D Panel(FVector2D(X,Top),FVector2D(X+W,Top+86+Rows.Num()*RowH+20));
         MomentBox(G,E,L,Panel,SpectatorRowPanelBrush,Alpha);
         TextAt(G,E,L+1,TEXT("OBJETIVOS DE LA BALA"),SpacedBarlow(30,700),FVector2D(X+36,Top+30),Hex(TEXT("E8B84A"),Alpha));
@@ -308,79 +250,13 @@
             TextAt(G,E,L+2,R.Note,Barlow(32,600),FVector2D(NX,Y+66),NoteC);
         }
     }
-    // Tu panel abajo al centro (x 960, y 1570, ancho 1920) y la barra de avance debajo.
-    void DrawSpectatorPanel(const FGeometry& G,FSlateWindowElementList& E,int32 L,float Alpha) const
-    {
-        const FBox2D Panel=SpectatorPanelRect();MomentBox(G,E,L,Panel,MomentPanelBrush,Alpha);
-        // Tu retrato en círculo con aro latón.
-        const FVector2D PC(Panel.Min.X+150,Panel.GetCenter().Y);const int32 Mine=FMath::Clamp(LocalCast,0,4);
-        FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(FVector2D(236,236),FSlateLayoutTransform(PC-FVector2D(118,118))),&CircleBrush,ESlateDrawEffect::None,Hex(TEXT("1B0D09"),Alpha));
-        // Eliminado: retrato en gris y el panel lo dice, en vez de "Sin respuestas posibles".
-        const bool bOut=!Duel.Alive(LocalPlayer);
-        if(PortraitBrushes.IsValidIndex(Mine)&&PortraitBrushes[Mine].GetResourceObject())
-            FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(FVector2D(220,220),FSlateLayoutTransform(PC-FVector2D(110,110))),&PortraitFor(Mine,bOut),ESlateDrawEffect::None,FLinearColor(1,1,1,Alpha));
-        SignalCircle(G,E,L+3,PC,114,bOut?Hex(TEXT("8A6A3E"),Alpha):Hex(TEXT("E8B84A"),Alpha),bOut?4.f:7.f);
-        const TArray<int32> Big=bOut?TArray<int32>():SpectatorPlayable();
-        if(Big.IsEmpty())
-        {
-            const FString T=bOut?FString(CastInfo(Mine).bFeminine?TEXT("Estás eliminada · solo miras"):TEXT("Estás eliminado · solo miras")):FString(TEXT("Sin respuestas posibles"));const FSlateFontInfo F=Barlow(56,600);const FVector2D S=Measure(T,F);
-            TextAt(G,E,L+2,T,F,FVector2D((Panel.Min.X+300+Panel.Max.X)*.5f-S.X*.5f,Panel.GetCenter().Y-S.Y*.5f),Hex(TEXT("D9C3A0"),Alpha));
-        }
-        else
-        {
-            TextAt(G,E,L+2,TEXT("PUEDES RESPONDER CON"),SpacedBarlow(34,700),FVector2D(1240,1586),Hex(TEXT("E8B84A"),Alpha));
-            // En grande, con borde latón y brillo, solo las cartas que el motor deja jugar ahora.
-            for(int32 I=0;I<Big.Num();++I)
-            {
-                const FBox2D R=SpectatorBigCardRect(I);const int32 CT=FMath::Clamp(Big[I]/4,0,16);const bool Over=R.IsInside(AimMouse);
-                for(int32 K=3;K>=1;--K){const FVector2D Grow(K*8.f,K*8.f);FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(R.GetSize()+Grow*2,FSlateLayoutTransform(R.Min-Grow)),&CardFrameBrush,ESlateDrawEffect::None,Hex(TEXT("E8B84A"),(Over?.2f:.12f)*Alpha));}
-                FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(R.GetSize()+FVector2D(12,12),FSlateLayoutTransform(R.Min-FVector2D(6,6))),&CardFrameBrush,ESlateDrawEffect::None,Hex(TEXT("E8B84A"),Alpha));
-                if(HandBrushes.IsValidIndex(CT)&&HandBrushes[CT].GetResourceObject())
-                    FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&HandBrushes[CT],ESlateDrawEffect::None,FLinearColor(1,1,1,Alpha));
-            }
-            // El resto de tu mano, en miniatura y apagada.
-            float MX=SpectatorBigCardRect(Big.Num()-1).Max.X+44;int32 Shown=0;
-            for(int32 Id:State.Hand)
-            {
-                if(Big.Contains(Id))continue;
-                if(MX+84>SpectatorRespondRect().Min.X-24)break;
-                const int32 CT=FMath::Clamp(Id/4,0,16);const FBox2D R(FVector2D(MX,1752),FVector2D(MX+84,1752+119));
-                FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(R.GetSize()+FVector2D(0,10),FSlateLayoutTransform(R.Min+FVector2D(0,5))),&CardFrameBrush,ESlateDrawEffect::None,FLinearColor(0,0,0,.45f*Alpha));
-                if(HandDimBrushes.IsValidIndex(CT)&&HandDimBrushes[CT].GetResourceObject())
-                    FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&HandDimBrushes[CT],ESlateDrawEffect::None,FLinearColor(1,1,1,.85f*Alpha));
-                MX+=84+12;++Shown;
-            }
-            // Botón dorado "Responder" (degradado #E8B84A → #A77A2C, texto #1B0D09 en Pirata One).
-            const FBox2D R=SpectatorRespondRect();const bool Over=R.IsInside(AimMouse);
-            MomentBox(G,E,L+1,R,SpectatorGoldBase,Alpha);
-            for(int32 K=0;K<6;++K)
-            {
-                const float Frac=1.f-K/6.f;const FBox2D Band(R.Min,FVector2D(R.Max.X,R.Min.Y+R.GetSize().Y*Frac));
-                FSlateDrawElement::MakeBox(E,L+1,G.ToPaintGeometry(Band.GetSize(),FSlateLayoutTransform(Band.Min)),Over?&SpectatorGoldHover:&SpectatorGoldTop,ESlateDrawEffect::None,Fill(Over?SpectatorGoldHover:SpectatorGoldTop,.2f*Alpha));
-            }
-            const FString Label=TEXT("Responder");const FSlateFontInfo F=Pirata(80);const FVector2D S=Measure(Label,F);
-            TextAt(G,E,L+2,Label,F,R.GetCenter()-S*.5f+FVector2D(0,-6),Hex(TEXT("1B0D09"),Alpha));
-        }
-        // Avance automático: barra latón con "Sigue solo en N s" y "Saltar".
-        const FBox2D Bar=SpectatorBarRect();MomentBox(G,E,L,Bar,NoteBrush,Alpha);
-        float Remaining=0,Total=1;const bool Auto=SpectatorCountdown(Remaining,Total);
-        const FString BarText=Auto?FString::Printf(TEXT("Sigue solo en %d s"),FMath::Max(1,FMath::CeilToInt(Remaining))):FString(TEXT("Esperando tu respuesta · Saltar para pasar"));
-        const FSlateFontInfo BF=Barlow(38,600);const FVector2D BS=Measure(BarText,BF);
-        TextAt(G,E,L+1,BarText,BF,FVector2D(Bar.Min.X+40,Bar.GetCenter().Y-BS.Y*.5f-6),Hex(TEXT("F3E6CF"),Alpha));
-        const float LineL=Bar.Min.X+40,LineR=SpectatorSkipRect().Min.X-40,LineY=Bar.Max.Y-18;
-        SignalLines(G,E,L+1,{FVector2D(LineL,LineY),FVector2D(LineR,LineY)},Hex(TEXT("5A4126"),Alpha),4.f);
-        if(Auto)SignalLines(G,E,L+2,{FVector2D(LineL,LineY),FVector2D(LineL+(LineR-LineL)*FMath::Clamp(1.f-Remaining/FMath::Max(.01f,Total),0.f,1.f),LineY)},Hex(TEXT("E8B84A"),Alpha),4.f);
-        const FBox2D Skip=SpectatorSkipRect();const bool SkipOver=Skip.IsInside(AimMouse);
-        MomentBox(G,E,L+1,Skip,SkipOver?SpectatorSkipHoverBrush:SpectatorSkipBrush,Alpha);
-        const FSlateFontInfo SF=Barlow(40,700);const FVector2D SS=Measure(TEXT("Saltar"),SF);
-        TextAt(G,E,L+2,TEXT("Saltar"),SF,Skip.GetCenter()-SS*.5f,Hex(TEXT("F3E6CF"),Alpha));
-    }
-
     // --- Pantalla de opciones (menú principal) ---
     static FBox2D OptionsRect(int32 Id)
     {
-        if(Id>=40&&Id<43){const float Y=860+(Id-40)*150;return FBox2D(FVector2D(1420,Y),FVector2D(2420,Y+120));}
+        if(Id>=40&&Id<43){const float Y=730+(Id-40)*140;return FBox2D(FVector2D(1420,Y),FVector2D(2420,Y+120));}
         if(Id==43)return FBox2D(FVector2D(115,86),FVector2D(230,201));
+        if(Id>=50&&Id<=54){const float X=1420+(Id-50)*204;return FBox2D(FVector2D(X,1420),FVector2D(X+184,1530));}
+        if(Id>=60&&Id<=64){const float X=1420+(Id-60)*204;return FBox2D(FVector2D(X,1650),FVector2D(X+184,1760));}
         return FBox2D(FVector2D(-1,-1),FVector2D(-1,-1));
     }
     void DrawOptionsScreen(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
@@ -392,10 +268,10 @@
             FSlateDrawElement::MakeBox(E,L+4,G.ToPaintGeometry(B.GetSize(),FSlateLayoutTransform(B.Min)),&Br,ESlateDrawEffect::None,Fill(Br));
             const FVector2D BC=B.GetCenter();SignalLines(G,E,L+5,{BC+FVector2D(12,-26),BC+FVector2D(-14,0),BC+FVector2D(12,26)},Hex(TEXT("E8C98A")),6);
         }
-        const FBox2D Panel(FVector2D(1300,420),FVector2D(2540,1600));
+        const FBox2D Panel(FVector2D(1300,300),FVector2D(2540,1900));
         FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(Panel.GetSize(),FSlateLayoutTransform(Panel.Min)),&SetupPanelBrush,ESlateDrawEffect::None,Fill(SetupPanelBrush));
-        GlowText(G,E,L+3,TEXT("Opciones"),Pirata(130),1920,470,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),10,Hex(TEXT("FF6A2A")),16,1.f);
-        TextAt(G,E,L+3,TEXT("CÁMARA DE DUELO"),SpacedBarlow(38,700),FVector2D(1420,770),Hex(TEXT("E8B84A")));
+        GlowText(G,E,L+3,TEXT("Opciones"),Pirata(130),1920,350,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),10,Hex(TEXT("FF6A2A")),16,1.f);
+        TextAt(G,E,L+3,TEXT("CÁMARA DE DUELO"),SpacedBarlow(38,700),FVector2D(1420,650),Hex(TEXT("E8B84A")));
         for(int32 I=0;I<3;++I)
         {
             const FBox2D R=OptionsRect(40+I);const bool On=DuelCamera==I,Hover=!On&&MenuFocus==40+I;
@@ -404,7 +280,17 @@
             const FSlateFontInfo F=Barlow(52,700);const FVector2D S=Measure(DuelCameraLabel(I),F);
             TextAt(G,E,L+4,DuelCameraLabel(I),F,FVector2D(R.Min.X+48,R.GetCenter().Y-S.Y*.5f),On?Hex(TEXT("1B0D09")):Hex(TEXT("E8D6B8")));
         }
-        float Y=1340;
+        float Y=1172;
         for(const FString& Line:WrapWords(DuelCameraNote(DuelCamera),Barlow(42,500),1000)){TextAt(G,E,L+3,Line,Barlow(42,500),FVector2D(1420,Y),Hex(TEXT("D9C3A0")));Y+=52;}
-        TextAt(G,E,L+3,TEXT("Se guarda entre partidas."),Barlow(34,500),FVector2D(1420,Y+16),Hex(TEXT("A8957A")));
+        TextAt(G,E,L+3,TEXT("VOLUMEN DE EFECTOS"),SpacedBarlow(38,700),FVector2D(1420,1344),Hex(TEXT("E8B84A")));
+        TextAt(G,E,L+3,TEXT("VOLUMEN DE MÚSICA"),SpacedBarlow(38,700),FVector2D(1420,1574),Hex(TEXT("E8B84A")));
+        for(int32 Row=50;Row<=60;Row+=10)for(int32 I=0;I<=VolumeSteps;++I)
+        {
+            const FBox2D R=OptionsRect(Row+I);const bool On=(Row==50?EffectsStep():MusicStep())==I,Hover=!On&&MenuFocus==Row+I;
+            const FSlateBrush& B=On?ToggleOnBrush:Hover?ToggleHoverBrush:ToggleOffBrush;
+            FSlateDrawElement::MakeBox(E,L+3,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&B,ESlateDrawEffect::None,Fill(B));
+            const FString Label=I==0?FString(TEXT("No")):EffectsLabel(I);const FSlateFontInfo F=Barlow(46,700);const FVector2D S=Measure(Label,F);
+            TextAt(G,E,L+4,Label,F,R.GetCenter()-S*.5f,On?Hex(TEXT("1B0D09")):Hex(TEXT("E8D6B8")));
+        }
+        TextAt(G,E,L+3,TEXT("Se guarda entre partidas."),Barlow(34,500),FVector2D(1420,1804),Hex(TEXT("A8957A")));
     }

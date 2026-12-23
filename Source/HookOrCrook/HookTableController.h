@@ -42,7 +42,10 @@ public:
     void ResetPhysicalCards();
     void ResetMatchPresentation();
     int32 CurrentBulletType() const {return FHookBulletDeckState::TypeOf(BulletDeck.Current);}
-    void RetireCurrentBullet();
+    // @#$%!: la ilustración viva con su onda, sus fragmentos y su sonido, sobre la bala revelada. Retiene el turno mientras dura.
+    void StartBlast();
+    // La carta 3D sigue en el aire (IsBulletRevealing también cuenta la explosión).
+    bool IsBulletFlying() const {return BulletDeck.bRevealing;}
     FHookBulletDeckState& GetBulletRulesState(){return BulletDeck;}
     void RefreshBulletRulesPresentation();
     bool ShowRuleDie(int32 Face);
@@ -59,6 +62,13 @@ public:
     bool CanRestockBullets() const {return !IsBulletRevealing()&&!BulletDeck.bRestocking&&BulletDeck.DrawPile.IsEmpty();}
     int32 RemainingBullets() const {return BulletDeck.DrawPile.Num();}
     bool IsBulletRevealing() const;
+    // La escena de revelación dibuja la carta en Slate (sale del tambor, crece y baja a la pila): mientras tanto la
+    // carta 3D y su animación de mesa se ocultan para no verse dos veces.
+    void SetRevealOverlay(bool bOn);
+    // Acerca la cámara cenital a la mesa (1 = vista normal). Lo usa el duelo (DuelViewUi.inl).
+    void SetTableZoom(float Zoom);
+    // De dónde sale la carta que un rival descarta: su lado de la mesa o, en un duelo, la fila de cartas jugadas.
+    FVector RemoteDiscardFrom=FVector(726,0,180);
     FString BulletStatus() const;
     float BulletRevealAge() const;
     UPROPERTY() TObjectPtr<AHookCardActor> RevealedBullet;
@@ -69,6 +79,7 @@ public:
     bool IsDieRolling() const;
     bool HasDieResult() const;
     FString DieStatus() const;
+    bool DieSucceeded() const;
     UPROPERTY() TObjectPtr<AHookDiceActor> Dice;
     UPROPERTY() TMap<int32,TObjectPtr<AHookCardActor>> PhysicalCards;
     UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> FaceMaterials;
@@ -80,6 +91,8 @@ private:
     UPROPERTY() TObjectPtr<AHookRevealBurst> ActiveRevealFX;
     UPROPERTY() TObjectPtr<AHookIllustratedBulletFX> ActiveIllustration;
     UPROPERTY() TObjectPtr<AHookBulletRevealFX> ActiveBulletFX;
+    bool bRevealOverlay=false;
+    float TableOrthoWidth=0;
     UPROPERTY() TObjectPtr<AHookTableSignals> TableSignals;
     FHookBulletDeckState BulletDeck;
     UPROPERTY() TObjectPtr<AActor> BulletDeckVisual;
@@ -88,6 +101,7 @@ private:
     bool bBulletShuffling=false,bHasPlayedAction=false;
     double BulletRevealStarted=-100;
     TSharedPtr<SWidget> TableUI;
+    TFunction<void()> StopTableMusic; // la música vive en la interfaz y se para con ella
 };
 
 UCLASS()

@@ -1,5 +1,5 @@
 ﻿    int32 ChoicePage=0,ChoiceSelected=INDEX_NONE;
-    bool HasActionChoice() const {return bDuel&&Duel.Phase==EHookDuelPhase::ActionChoice&&Duel.ChoiceActor==LocalPlayer;}
+    bool HasActionChoice() const {return bDuel&&Duel.Phase==EHookDuelPhase::ActionChoice&&Duel.ChoiceActor==LocalPlayer&&!DuelPicking();}
     int32 ChoiceMaxPage() const {return FMath::Max(0,(Duel.ChoiceOptions.Num()-1)/8);}
     bool ChoiceIsPoison() const {return Duel.Choice==FHookLocalDuel::EChoice::PoisonDraw;}
     bool ChoiceIsPlayer() const {return Duel.Choice==FHookLocalDuel::EChoice::Target||Duel.Choice==FHookLocalDuel::EChoice::SecondTarget;}

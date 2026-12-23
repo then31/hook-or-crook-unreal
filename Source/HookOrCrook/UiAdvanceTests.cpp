@@ -12,8 +12,11 @@ bool FHookUiAdvanceTest::RunTest(const FString&)
     // v0.8 golden rule: during the Outlawed check attack cards wait, so only Outlawed keeps priority.
     D.Hands[0]={12};D.WindowOwner=0;TestTrue(TEXT("Own response holds no legal attack action"),FHookUiAdvancePolicy::CanAdvance(D,0,false));
     D.Hands[0].Reset();D.Target=0;D.Active=0;
-    for(auto Phase:{EHookDuelPhase::AwaitTurn,EHookDuelPhase::StartStates,EHookDuelPhase::ChooseTarget,EHookDuelPhase::Attack,EHookDuelPhase::Revealing,EHookDuelPhase::Defense,EHookDuelPhase::BiteTarget,EHookDuelPhase::DiscardChoice,EHookDuelPhase::Result,EHookDuelPhase::ActionChoice,EHookDuelPhase::ExtraShot,EHookDuelPhase::Finished})
+    for(auto Phase:{EHookDuelPhase::Revealing,EHookDuelPhase::BiteTarget,EHookDuelPhase::DiscardChoice,EHookDuelPhase::ActionChoice,EHookDuelPhase::ExtraShot,EHookDuelPhase::Finished})
     {D.Phase=Phase;TestFalse(TEXT("Explicit decisions cannot be automated even with an empty hand"),FHookUiAdvancePolicy::CanAdvance(D,0,false));}
+    // Pasos con una sola salida: con la mano vacía siguen solos.
+    for(auto Phase:{EHookDuelPhase::AwaitTurn,EHookDuelPhase::StartStates,EHookDuelPhase::Attack,EHookDuelPhase::Defense,EHookDuelPhase::Result})
+    {D.Phase=Phase;TestTrue(TEXT("Single-outcome step advances with no playable card"),FHookUiAdvancePolicy::CanAdvance(D,0,false));}
     D.Targets={0};D.RevealIndex=0;D.BulletType=0;D.bPaybackUsed=false;
     Bullets.DrawPile.Remove(0);Bullets.Current=0;Bullets.Discard={0}; // A real revealed bullet is required for Sleight.
     for(auto Phase:{EHookDuelPhase::Response,EHookDuelPhase::RevealResponse,EHookDuelPhase::Retaliation,EHookDuelPhase::GlobalResponse})

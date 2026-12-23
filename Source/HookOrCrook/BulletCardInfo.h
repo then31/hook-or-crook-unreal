@@ -11,7 +11,7 @@ struct FHookBulletCardInfo
         static const FHookBulletCardInfo Cards[]={
         {TEXT("Eat Lead!"), TEXT("Daño normal"), TEXT("El objetivo recibe 1 daño normal.")},
         {TEXT("To the Bone!"), TEXT("Daño perforante"), TEXT("El objetivo recibe 1 daño perforante. No se puede bloquear.")},
-        {TEXT("@#$%!"), TEXT("Daño inevitable"), TEXT("Todos reciben 1 daño inevitable, salvo los congelados. Cancela efectos pendientes y termina la cadena. Se retira del juego.")},
+        {TEXT("@#$%!"), TEXT("Daño inevitable"), TEXT("Todos reciben 1 daño inevitable a la vez, salvo los congelados. No se puede bloquear, esquivar ni redirigir.")},
         {TEXT("Bite the Dust!"), TEXT("Daño normal"), TEXT("1 daño normal. Si lo recibe, ese jugador elige a otro para recibir 1 daño dirigido.")},
         {TEXT("Rattlesnake!"), TEXT("Daño normal"), TEXT("1 daño normal. El jugador que recibe ese daño queda envenenado.")},
         {TEXT("Freeze!"), TEXT("Estado"), TEXT("El objetivo queda congelado: inmunidad total y pierde los demás estados. Puede perder su siguiente turno.")},

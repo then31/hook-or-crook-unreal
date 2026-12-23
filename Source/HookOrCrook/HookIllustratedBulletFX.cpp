@@ -1,4 +1,5 @@
 #include "HookIllustratedBulletFX.h"
+#include "HookAudio.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -22,7 +23,6 @@ AHookIllustratedBulletFX::AHookIllustratedBulletFX()
     ExplosionAudio->bAllowSpatialization=false;
     ExplosionAudio->bStopWhenOwnerDestroyed=true;
     ExplosionAudio->SetSound(ExplosionSound.Object);
-    ExplosionAudio->SetVolumeMultiplier(.65f);
     for(int32 I=0;I<24;++I)
     {
         auto C=CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Fragment_%02d"),I));C->SetupAttachment(RootComponent);C->SetStaticMesh(Cube.Object);C->SetMaterial(0,I%3==0?Spark.Object:Dark.Object);C->SetCollisionEnabled(ECollisionEnabled::NoCollision);C->SetCastShadow(false);C->SetVisibility(false);Fragments.Add(C);
@@ -34,7 +34,8 @@ void AHookIllustratedBulletFX::Tick(float DeltaSeconds)
     if(!bSoundPlayed&&Age>=.18f)
     {
         bSoundPlayed=true;
-        ExplosionAudio->Play();
+        ExplosionAudio->SetVolumeMultiplier(FHookAudio::Effects);
+        if(FHookAudio::Effects>0)ExplosionAudio->Play();
 #if WITH_DEV_AUTOMATION_TESTS
         UE_LOG(LogTemp,Display,TEXT("HOC_EXPLOSION_AUDIO started=%d age=%.3f"),ExplosionAudio->IsPlaying(),Age);
 #endif

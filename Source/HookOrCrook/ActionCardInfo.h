@@ -22,7 +22,7 @@ struct FHookActionCardInfo
         {TEXT("Return to Sender"), TEXT("Ataque / Defensa"), TEXT("Antes de la revelación, conviértete en el objetivo principal; conserva los demás objetivos. En tu defensa, devuelve tu efecto pendiente a quien te lo envió.")},
         {TEXT("Ruthless Negotiation"), TEXT("Ataque / Defensa"), TEXT("Toma 1 carta al azar de la mano de otro jugador elegible.")},
         {TEXT("Second Wind"), TEXT("Ataque / Defensa"), TEXT("Roba 3 cartas de acción y luego descarta 2 de tu elección.")},
-        {TEXT("Sleight of Hand"), TEXT("Acción rápida"), TEXT("Antes de resolver una bala distinta de @#$%!, puedes intercambiarla con la del fondo del mazo. Solo en la revelación, antes de que algún objetivo la resuelva.")},
+        {TEXT("Sleight of Hand"), TEXT("Acción rápida"), TEXT("Antes de resolver la bala revelada, puedes intercambiarla con la del fondo del mazo. Solo en la revelación, antes de que algún objetivo la resuelva.")},
         {TEXT("Snakebite"), TEXT("Ataque"), TEXT("Si la bala inicial no tiene valor de daño, el objetivo principal lanza el dado. Si falla, recibe 1 daño perforante.")},
         {TEXT("Steel Shield Marshal"), TEXT("Defensa"), TEXT("Bloquea el daño normal que ibas a recibir y todo el daño normal durante el resto de este turno.")},
         {TEXT("Switcheroo"), TEXT("Defensa"), TEXT("Redirige tu resolución de la bala a cualquier otro jugador vivo.")},

@@ -110,7 +110,13 @@ Elenco: los 5 personajes pintados reemplazan a los retratos circulares de los bo
 - Panel a la derecha con un temporizador circular y el botón "Recibir 1 herida".
 - Entra en 0,3 s y sale volviendo a la mesa cuando la bala se resuelve.
 
-**Impacto de @#$%!:**
+**Cambios del 22/12/2026 (pedidos por el usuario):**
+- **@#$%! es una bala más.** Se presenta con la misma escena, admite cartas rápidas antes de estallar (incluida Sleight of Hand) y, cuando todos pasan, hiere a la vez a todos los que no estén congelados (`Explode` en `DuelActions.inl`). No corta los efectos pendientes, no sale del juego y vuelve a barajarse con las demás. Los supervivientes pueden responder con Purrfect Payback y el objetivo principal recibe NO TARGET como con cualquier otra bala. La explosión se ve sobre la mesa.
+- **La escena de la bala desemboca en el duelo:** la carta vuela a su sitio mientras el fondo se disuelve sobre la mesa ya acercada. Miss! y @#$%! bajan a la pila de descarte.
+- **Tu mano se ve siempre** en la escena de la bala y en cualquier duelo: brilla lo que puedes jugar ya, a todo color lo que podrás jugar en este disparo y apagado lo que no sirve.
+- **Las cartas anuladas por Outlawed** se quedan en la cadena, en gris y con el sello "ANULADA".
+
+**Impacto de @#$%! (retirado el 22/12/2026, ver arriba):**
 - El arte de la carta a pantalla completa, oscurecido en los bordes.
 - "@#$%!" en Pirata One de 528 con brillo naranja; debajo, "Todos los que no estén congelados reciben 1 daño inevitable".
 - Fila con el retrato de cada jugador y su resultado (−1 en rojo, 0 en hielo si está congelado, gris si queda eliminado).

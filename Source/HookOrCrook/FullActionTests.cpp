@@ -174,7 +174,9 @@ bool FHookSleightDefense::RunTest(const FString&)
     D=FHookLocalDuel(42,4,2);B=FHookBulletDeckState(3);Setup(D,B,6);
     D.Frozen[2]=2;D.Noon=2;D.Snake=2;D.Effects.Add({3,0,0});
     D.Play(1,48);Settle(D);
-    TestTrue(TEXT("Explosion resolves immediately and ends chain"),D.Phase==EHookDuelPhase::Result&&D.bRetireBullet&&D.Effects.IsEmpty()&&D.Stack.IsEmpty()&&D.Noon==0&&D.Snake==0);
+    TestTrue(TEXT("Swapping into the explosion reopens the reveal window"),D.Phase==EHookDuelPhase::RevealResponse&&D.RevealPlayer()==1&&D.Blasts==0&&D.Effects.IsEmpty()&&D.Stack.IsEmpty()&&D.Targets.Contains(1)&&D.Targets.Contains(3));
+    while(D.Phase==EHookDuelPhase::RevealResponse)D.Continue(D.DecisionPlayer());
+    TestTrue(TEXT("Explosion keeps pending effects"),D.Blasts==1&&D.Noon==2&&D.Phase==EHookDuelPhase::Retaliation);
     TestEqual(TEXT("Explosion hits all nonfrozen players once"),D.Wounds[0]+D.Wounds[1]+D.Wounds[3],3);
     TestEqual(TEXT("Frozen protected"),D.Wounds[2],0);
     TestTrue(TEXT("Explosion preserves action instances"),D.ConservesCards());
@@ -186,7 +188,9 @@ bool FHookSleightDefense::RunTest(const FString&)
     B.DrawPile.Reset();TestFalse(TEXT("No replacement rejects safely"),D.Play(1,48));
     B.Discard.Add(11);TestTrue(TEXT("Empty deck can recycle older discard"),D.Play(1,48));Settle(D);
     TestEqual(TEXT("Recycled replacement resolves"),B.Current,11);
-    TestFalse(TEXT("Human defense not auto-advanced"),FHookUiAdvancePolicy::CanAdvance(D,1,false));
+    // 21/12/2026: la defensa sigue sola solo si no queda ninguna carta jugable.
+    {bool AnyLegal=false;for(int32 Id:D.Hands[1])AnyLegal|=D.CardReason(1,Id).IsEmpty();
+     if(AnyLegal)TestFalse(TEXT("Human defense waits while a card is playable"),FHookUiAdvancePolicy::CanAdvance(D,1,false));}
     return true;
 }
 #endif

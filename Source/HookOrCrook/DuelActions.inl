@@ -13,7 +13,7 @@ EHookDuelPhase WindowPhase=EHookDuelPhase::Attack,ChoiceReturn=EHookDuelPhase::A
 int32 WindowOwner=0,ResolvingCard=INDEX_NONE,EffectSerial=0;
 int32 Sender=INDEX_NONE,DuelRepeats=0; // v0.8: who sent the effect now resolving (INDEX_NONE = active player); Bullseyes duel repeats.
 FHookBulletDeckState* Bullets=nullptr; // Controller owns the physical deck; tests supply the same authoritative state.
-int32 BulletRevision=0;
+int32 BulletRevision=0,Blasts=0; // Blasts: how many @#$%! have gone off (the table plays the explosion when it grows).
 EChoice Choice=EChoice::None;
 int32 ChoiceActor=0,ChoiceCard=INDEX_NONE,ChoiceOther=INDEX_NONE,ChoiceRemaining=0,GunsActor=0,GunsIndex=0,GunsDraw=0;
 TArray<int32> ChoiceOptions,ChoiceTargets;
@@ -70,7 +70,6 @@ FString CardReason(int32 P,int32 Id) const
         // v0.8: only in the reveal window, before any target has resolved the bullet.
         const bool PendingBullet=W==EHookDuelPhase::RevealResponse||(Defense&&!bSecondary&&!bSnakeDamage&&!bBulletResolved);
         if(!PendingBullet)return TEXT("Solo antes de que algún objetivo resuelva la bala revelada.");
-        if(BulletType==2)return TEXT("La explosión no puede cambiarse ni admite respuestas.");
         if(!Bullets||Bullets->Current==INDEX_NONE||!Bullets->Discard.Contains(Bullets->Current))return TEXT("No hay una bala revelada que cambiar.");
         return !Bullets->DrawPile.IsEmpty()||Bullets->Discard.Num()>1?FString():TEXT("No quedan otras balas para intercambiar.");
     }
@@ -258,12 +257,14 @@ void ResolveAction(const FActionEntry& Entry)
                 // Replace only unresolved bullet effects, never replay completed recipients.
                 for(auto& E:Effects)if(E.Kind==0)E.Type=BulletType;
                 ++EffectSerial;bPrevented=false;bBlocked=Shield[Target];
-            }
-            if(BulletType==2)
-            {
-                // Explosion has no response window and cancels the remaining action chain.
-                for(const auto& Pending:Stack)PutInDiscard(Pending.Card);
-                Stack.Reset();CompleteAction();NextRevealWindow();return;
+                if(BulletType==2)
+                {
+                    // @#$%! (user decision 22/12/2026) hits everybody at once, so there is no single defender: its reveal
+                    // window opens again. Unresolved recipients go back to Targets in case it is swapped once more.
+                    Targets={Target};for(const auto& E:Effects)if(E.Kind==0)Targets.AddUnique(E.Player);
+                    Effects.RemoveAll([](const FEffect& E){return E.Kind==0;});
+                    CompleteAction();RevealIndex=0;NextRevealWindow();return;
+                }
             }
         }break;
     case 13:++Snake;break;
@@ -285,16 +286,31 @@ void ResolveAction(const FActionEntry& Entry)
 }
 void NextRevealWindow()
 {
-    if(BulletType==2)
-    {
-        for(int32 P=0;P<PlayerCount;++P)Wound(P);
-        bRetireBullet=true;Noon=Snake=0;Effects.Reset();Result(TEXT("@#$%!: daño inevitable a todos los no congelados; bala retirada."));return;
-    }
     while(RevealIndex<PlayerCount&&!Alive(RevealPlayer()))++RevealIndex;
     if(RevealIndex<PlayerCount){Phase=EHookDuelPhase::RevealResponse;Message=TEXT("Bala revelada. Puedes jugar una carta rápida o pasar.");return;}
+    if(BulletType==2){Explode();return;}
     Targets.Sort([this](int32 A,int32 B){return (A-Primary+PlayerCount)%PlayerCount<(B-Primary+PlayerCount)%PlayerCount;});
     for(int32 P:Targets)if(Alive(P))Effects.Add({P,BulletType,0});
     if(bInitial)for(int32 I=0;I<DuelRepeats;++I)if(Alive(Primary))Effects.Add({Primary,BulletType,0});
+    NextEffect();
+}
+// @#$%! (user decision 22/12/2026): one simultaneous, unpreventable wound to every living player that is not frozen.
+// Pending effects continue, survivors may answer with Purrfect Payback and the bullet stays in the deck like any other.
+void Explode()
+{
+    ++Blasts;bBulletResolved=true;Sender=INDEX_NONE;bSecondary=bSnakeDamage=bPrevented=false;Target=Primary;
+    TArray<int32> Hurt;const int32 First=Valid(Primary)?Primary:Active;
+    for(int32 K=0;K<PlayerCount;++K)
+    {
+        const int32 P=(First+K)%PlayerCount;if(!Alive(P))continue;
+        BulletRecipients.AddUnique(P);if(Wound(P))Hurt.Add(P);
+    }
+    // Bullseyes in a duel repeats the initial bullet against the primary.
+    if(bInitial)for(int32 I=0;I<DuelRepeats;++I)Wound(Primary);
+    Message=TEXT("@#$%!: 1 herida inevitable para todos los que no estaban congelados.");Log(TEXT("EFECTO"),Message);
+    if(CheckVictory())return;
+    if(Hurt.Contains(Primary)&&Alive(Primary)&&LivingCount()>=3){for(int32 I=0;I<6;++I)NoTarget[I]=false;NoTarget[Primary]=true;}
+    for(int32 P:Hurt)if(Alive(P)&&!bPaybackUsed)Effects.Add({P,2,3});
     NextEffect();
 }
 void EffectDone(const FString& Text,bool ReceivedBulletDamage=false)

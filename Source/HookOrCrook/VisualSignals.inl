@@ -47,6 +47,7 @@
     int32 VisualPhase() const
     {switch(HasActionChoice()?Duel.ChoiceReturn:Duel.ActionWindow()){case EHookDuelPhase::AwaitTurn:case EHookDuelPhase::StartStates:return 0;case EHookDuelPhase::ChooseTarget:return 1;case EHookDuelPhase::Attack:return 2;case EHookDuelPhase::Revealing:return 3;case EHookDuelPhase::AwaitDefense:case EHookDuelPhase::Defense:case EHookDuelPhase::BiteTarget:case EHookDuelPhase::DiscardChoice:return 4;default:return 5;}}
     int32 PreviousWounds[6]={},WoundDelta[6]={};
+    bool PreviousNoTarget[6]={};double NoTargetLost[6]={-100,-100,-100,-100,-100,-100};
     double WoundChanged[6]={},AimChanged=-100;
     int32 PreviousTarget=INDEX_NONE,PreviousAttacker=INDEX_NONE;
     FVector2D SeatCenter(int32 P) const {return P==0?LocalAnchor():RivalCenter(P);}
@@ -55,15 +56,44 @@
         for(int32 P=0;P<Duel.PlayerCount;++P)if(PreviousWounds[P]!=Duel.Wounds[P]){WoundDelta[P]=Duel.Wounds[P]-PreviousWounds[P];PreviousWounds[P]=Duel.Wounds[P];WoundChanged[P]=AnimationTime;}
         const int32 Attacker=Duel.bSecondary?Duel.BiteChooser:Duel.Active;
         if(PreviousTarget!=Duel.Target||PreviousAttacker!=Attacker){PreviousTarget=Duel.Target;PreviousAttacker=Attacker;AimChanged=AnimationTime;}
+        ObserveNoTarget();
+    }
+    // La ficha de No Target desaparece de la placa sin aviso y parecía un fallo: se anota en el historial con el
+    // motivo y se muestra un aviso breve sobre el jugador. Solo presentación; la regla está en LocalDuelState.h.
+    void ObserveNoTarget()
+    {
+        int32 NewHolder=INDEX_NONE;
+        for(int32 P=0;P<Duel.PlayerCount;++P)if(Duel.NoTarget[P]&&!PreviousNoTarget[P])NewHolder=P;
+        for(int32 P=0;P<Duel.PlayerCount;++P)
+        {
+            if(!PreviousNoTarget[P]||Duel.NoTarget[P])continue;
+            if(!Duel.Alive(P))continue; // La eliminación ya se anota.
+            FString Why;
+            if(Duel.Valid(NewHolder)&&NewHolder!=P)Why=FString::Printf(TEXT("%s se lleva la ficha"),*Duel.Name(NewHolder));
+            else if(Duel.Frozen[P]>0)Why=TEXT("por la congelación");
+            else if(Duel.LivingCount()<3)Why=TEXT("solo quedan dos jugadores");
+            else if(Duel.Active==P)Why=TEXT("empieza su turno");
+            else if(Duel.Valid(Duel.Target)&&Duel.Target!=P)Why=FString::Printf(TEXT("%s apunta a %s"),*Duel.Name(Duel.Active),*Duel.Name(Duel.Target));
+            Duel.Log(TEXT("ESTADO"),Duel.Subject(P)+TEXT(" pierde No Target")+(Why.IsEmpty()?FString(TEXT(".")):FString::Printf(TEXT(" (%s)."),*Why)));
+            NoTargetLost[P]=AnimationTime;
+        }
+        for(int32 P=0;P<6;++P)PreviousNoTarget[P]=Duel.NoTarget[P];
     }
     void DrawTableMotion(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
         if(!bDuel)return;
-        for(int32 P=0;P<Duel.PlayerCount;++P){double T=AnimationTime-WoundChanged[P];if(WoundDelta[P]&&T>=0&&T<2){auto C=P==0?LocalAnchor()+FVector2D(0,-PortraitRadius-40):SeatCenter(P);C.Y-=float(T)*65;SignalText(G,E,L,FString::Printf(TEXT("%+d"),WoundDelta[P]),C,62,WoundDelta[P]>0?FLinearColor(1,.3f,.2f,1):FLinearColor(.4f,1,.65f,1));}}
+        for(int32 P=0;P<Duel.PlayerCount;++P)
+        {
+            const double T=AnimationTime-NoTargetLost[P];if(T<0||T>=2.6)continue;
+            const float A=float(FMath::Clamp(FMath::Min(T/.2,(2.6-T)/.5),0.0,1.0));
+            FVector2D C=P==0?LocalAnchor()+FVector2D(0,-PortraitRadius-100):SeatCenter(P)+FVector2D(0,-60);C.Y-=float(T)*30;
+            SignalText(G,E,L+1,TEXT("Pierde NO TARGET"),C,44,FLinearColor(.93f,.78f,.45f,A));
+        }
+        for(int32 P=0;P<Duel.PlayerCount;++P){double T=AnimationTime-WoundChanged[P];if(WoundDelta[P]&&T>=0&&T<2){auto C=P==0?LocalAnchor()+FVector2D(0,-PortraitRadius-40):SeatCenter(P);C.Y-=float(T)*65;SignalText(G,E,L,FString::Printf(TEXT("%s%d"),WoundDelta[P]>0?TEXT("−"):TEXT("+"),FMath::Abs(WoundDelta[P])),C,BlastAge()<2.1f&&WoundDelta[P]>0?150:62,WoundDelta[P]>0?FLinearColor(1,.3f,.2f,1):FLinearColor(.4f,1,.65f,1));}}
     }
     void Update3DSignals(const FGeometry& G)
     {
-        if(!bDuel||Duel.Phase==EHookDuelPhase::Finished||InspectSlot!=INDEX_NONE||bPauseMenu||bShowHelp){Controller->HideTableSignals();return;}
+        if(!bDuel||Duel.Phase==EHookDuelPhase::Finished||InspectSlot!=INDEX_NONE||bPauseMenu||bShowHelp||DuelZoom>.01f){Controller->HideTableSignals();return;}
         // Rediseño v1: la flecha de objetivo se dibuja en Slate (DrawTargetArrow); el 3D solo conserva la ficha de turno.
         const FVector2D Token=Duel.Active==0?LocalAnchor()+FVector2D(PortraitRadius+75,-PortraitRadius*.45f):FVector2D(RivalPlateRect(Duel.Active).Min.X-70,RivalPlateRect(Duel.Active).GetCenter().Y);
         Controller->UpdateTableSignals(G.LocalToAbsolute(Token),G.LocalToAbsolute(Token),G.LocalToAbsolute(Token),-1.f);

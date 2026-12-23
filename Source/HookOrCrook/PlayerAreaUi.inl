@@ -4,7 +4,7 @@
     TArray<FSlateBrush> PortraitBrushes,GrayPortraitBrushes,HandBrushes;
     // Iconos de SignalIcon por tipo (SourceArt/Redesign/Icons, Scripts/apply_icons.py); vacío = se dibuja con líneas.
     TArray<FSlateBrush> IconBrushes;
-    FSlateBrush PrimaryBrush,PrimaryHoverBrush,PrimaryOffBrush;
+    FSlateBrush PrimaryBrush,PrimaryHoverBrush,PrimaryOffBrush,WoundTokenBrush;
     // Retrato en gris para eliminados (Scripts/generate_gray_portraits.py); si falta, el de color.
     const FSlateBrush& PortraitFor(int32 Cast,bool bGray) const
     {return bGray&&GrayPortraitBrushes.IsValidIndex(Cast)&&GrayPortraitBrushes[Cast].GetResourceObject()?GrayPortraitBrushes[Cast]:PortraitBrushes[Cast];}
@@ -23,6 +23,7 @@
         Brush(TEXT("/Game/HookOrCrook/Textures/Redesign/UI/T_Button_Primary.T_Button_Primary"),PrimaryBrush);
         Brush(TEXT("/Game/HookOrCrook/Textures/Redesign/UI/T_Button_PrimaryHover.T_Button_PrimaryHover"),PrimaryHoverBrush);
         Brush(TEXT("/Game/HookOrCrook/Textures/Redesign/UI/T_Button_PrimaryOff.T_Button_PrimaryOff"),PrimaryOffBrush);
+        Brush(TEXT("/Game/HookOrCrook/Textures/Tokens/T_wound_token.T_wound_token"),WoundTokenBrush);
         // 0 objetivo (se queda la mira de líneas), 1 congelado, 2 escudo, 3 no target, 4 veneno, 5 rápida.
         static const TCHAR* IconNames[]={nullptr,TEXT("State_Frozen"),TEXT("Type_Defense"),TEXT("State_NoTarget"),TEXT("Dmg_Poison"),TEXT("Type_Quick")};
         IconBrushes.SetNum(UE_ARRAY_COUNT(IconNames));

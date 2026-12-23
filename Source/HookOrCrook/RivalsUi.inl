@@ -35,10 +35,12 @@
         for(int32 P=FMath::Max(1,Duel.PlayerCount-1);P>=1;--P)Out.ReplaceInline(*FString::Printf(TEXT("Bot %d"),P),CastInfo(RivalCast(P)).Name,ESearchCase::CaseSensitive);
         // El estado del duelo usa "Tú" como nombre en tercera persona ("apunta a Tú", "Tú recibe"); aquí se conjuga.
         Out.ReplaceInline(TEXT(" a Tú"),TEXT(" a ti"),ESearchCase::CaseSensitive);
+        Out.ReplaceInline(TEXT("(Tú apunta "),TEXT("(apuntas "),ESearchCase::CaseSensitive);
+        Out.ReplaceInline(TEXT("(Tú se lleva "),TEXT("(te llevas "),ESearchCase::CaseSensitive);
         Out.ReplaceInline(TEXT(" de Tú"),TEXT(" de ti"),ESearchCase::CaseSensitive);
         static const TCHAR* Verbs[][2]={{TEXT("recibe"),TEXT("Recibes")},{TEXT("roba"),TEXT("Robas")},{TEXT("descarta"),TEXT("Descartas")},
             {TEXT("cura"),TEXT("Curas")},{TEXT("queda"),TEXT("Quedas")},{TEXT("juega"),TEXT("Juegas")},{TEXT("revela"),TEXT("Revelas")},
-            {TEXT("lanza"),TEXT("Lanzas")},{TEXT("elige"),TEXT("Eliges")},{TEXT("toma"),TEXT("Tomas")},{TEXT("evita"),TEXT("Evitas")},{TEXT("bloquea"),TEXT("Bloqueas")}};
+            {TEXT("lanza"),TEXT("Lanzas")},{TEXT("elige"),TEXT("Eliges")},{TEXT("toma"),TEXT("Tomas")},{TEXT("evita"),TEXT("Evitas")},{TEXT("bloquea"),TEXT("Bloqueas")},{TEXT("pierde"),TEXT("Pierdes")}};
         for(const auto& V:Verbs)
         {
             const FString From=FString::Printf(TEXT("Tú %s"),V[0]);
@@ -154,11 +156,12 @@
         if(!Controller.IsValid()||!RivalMaterial.IsValid()||!RivalPlane.IsValid())return;
         if(MenuScreen!=0){HideRivalFigures();return;}
         UWorld* World=Controller->GetWorld();if(!World)return;
-        while(RivalActors.Num()<5){RivalActors.Add(nullptr);RivalMaterials.Add(nullptr);RivalActorCast.Add(INDEX_NONE);}
-        for(int32 I=0;I<5;++I)
+        while(RivalActors.Num()<6){RivalActors.Add(nullptr);RivalMaterials.Add(nullptr);RivalActorCast.Add(INDEX_NONE);}
+        // El sexto plano eres tú: solo aparece en el duelo (DuelViewUi.inl).
+        for(int32 I=0;I<6;++I)
         {
-            const int32 P=I+1;
-            if(I>=RivalCount()){if(RivalActors[I].IsValid())RivalActors[I]->SetActorHiddenInGame(true);continue;}
+            const int32 P=I==5?LocalPlayer:I+1;
+            if(I==5?DuelIn[P]<=0:I>=RivalCount()){if(RivalActors[I].IsValid())RivalActors[I]->SetActorHiddenInGame(true);continue;}
             if(!RivalActors[I].IsValid())
             {
                 FActorSpawnParameters Params;Params.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -170,7 +173,8 @@
                 UMaterialInstanceDynamic* Mid=UMaterialInstanceDynamic::Create(RivalMaterial.Get(),Actor);Mesh->SetMaterial(0,Mid);
                 RivalActors[I]=Actor;RivalMaterials[I]=Mid;RivalActorCast[I]=INDEX_NONE;
             }
-            const FRivalSeat S=RivalSeat(P);const FHocCast& C=CastInfo(S.Cast);
+            FRivalSeat S=DuelSeat(P,RivalSeat(P));const FHocCast& C=CastInfo(S.Cast);const float Hit=DuelHitAge(P);
+            if(Hit>=0&&Hit<.5f)S.CX+=FMath::Sin(Hit*62.f)*26.f*(1-Hit/.5f); // golpe de la bala
             UMaterialInstanceDynamic* Mid=RivalMaterials[I].Get();AStaticMeshActor* Actor=RivalActors[I].Get();
             if(!Mid||!Actor)continue;
             if(RivalActorCast[I]!=S.Cast&&RivalTextures.IsValidIndex(S.Cast))
@@ -178,15 +182,18 @@
             const float CanvasH=S.Height/C.FigureFraction,CanvasW=CanvasH*C.CanvasAspect;
             const FVector2D Center(S.CX,S.Top+S.Height*.5f);
             Actor->SetActorLocationAndRotation(FVector(1080.f-Center.Y,Center.X-1920.f,2.f),FRotator(0,90,0));
-            Actor->SetActorScale3D(FVector(CanvasW/100.f,CanvasH/100.f,1));
+            Actor->SetActorScale3D(FVector(CanvasW/100.f*DuelMirror(P),CanvasH/100.f,1));
             Actor->GetStaticMeshComponent()->SetTranslucentSortPriority(S.Sort);
             Actor->SetActorHiddenInGame(false);
             // Estados visuales: eliminado gris al 50 %, turno algo más iluminado, objetivo con contorno rojo.
             const bool Alive=!bDuel||Duel.Alive(P);
             const bool Dimmed=TableAiming()&&!AimAllowed(P);
             const bool AimFocus=TableAiming()&&AimAllowed(P)&&(AimAt(AimMouse)==P||PickedAim()==P);
-            const bool Target=IsMarkedTarget(P);
+            // En el duelo el contorno rojo es del atacante y los testigos quedan en penumbra.
+            const bool Dueling=DuelZoom>.3f;const bool Target=Dueling?P==DuelAtt&&P!=DuelDef&&DuelIn[P]>.3f:IsMarkedTarget(P);
             float Brightness=1.f;if(!Alive)Brightness=.5f;else if(Dimmed)Brightness=.45f;else if(bDuel&&Duel.Active==P)Brightness=1.14f;
+            if(DuelZoom>0)Brightness=FMath::Lerp(FMath::Lerp(Brightness,Alive?.34f:.2f,DuelEase()),Alive?1.f:.5f,DuelSmooth(DuelIn[P]));
+            if(Hit>=0&&Hit<.35f)Brightness+=1.1f*(1-Hit/.35f);
             Mid->SetScalarParameterValue(TEXT("Brightness"),Brightness);
             Mid->SetScalarParameterValue(TEXT("Desaturation"),Alive?0.f:1.f);
             const float Pulse=.85f+.15f*FMath::Sin(float(AnimationTime)*3.f);
@@ -198,6 +205,8 @@
     bool ShowTargetMarks() const
     {
         if(!bDuel||TableAiming())return false;
+        // @#$%! alcanza a todos: desde que se revela no hay un objetivo que señalar.
+        if(Duel.BulletType==2&&!Duel.bSecondary&&!Duel.bSnakeDamage&&Duel.Phase!=EHookDuelPhase::ExtraShot)return false;
         switch(Duel.Phase){case EHookDuelPhase::AwaitTurn:case EHookDuelPhase::StartStates:case EHookDuelPhase::ChooseTarget:case EHookDuelPhase::Result:case EHookDuelPhase::Finished:return false;default:return true;}
     }
     bool IsMarkedTarget(int32 P) const
@@ -256,12 +265,27 @@
         if(Target)W=FMath::Max(W,Measure(Label,SpacedBarlow(34,700)).X);
         float H=24+(Target?34*1.25f+8:0)+67*1.05f+14+(Alive?46:56)+(Pills.IsEmpty()?0:14+58)+24;
         W+=86;
-        return FBox2D(FVector2D(S.CX-W*.5f,PlateTop),FVector2D(S.CX+W*.5f,PlateTop+H));
+        // 21/12/2026 (pedido del usuario): la placa sube hasta la cintura de cada personaje, debajo de su mira,
+        // en vez de ir en una fila recta sobre el paño.
+        const float Top=FMath::Min(PlateTop,S.Top+.46f*S.Height);
+        return FBox2D(FVector2D(S.CX-W*.5f,Top),FVector2D(S.CX+W*.5f,Top+H));
     }
+    // Cada herida recibida es el token de herida (calavera, SourceArt/Tokens/wound_token.png), un poco mayor que el hueco
+    // vacío para que se lea; si falta la textura, el círculo rojo de antes.
     void DrawWoundRow(const FGeometry& G,FSlateWindowElementList& E,int32 L,FVector2D TopLeft,int32 Wounds,float Size=38.f,float Gap=14.f) const
     {
+        const bool Token=WoundTokenBrush.GetResourceObject()!=nullptr;
         for(int32 I=0;I<4;++I)
-            FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(Size,Size),FSlateLayoutTransform(TopLeft+FVector2D(I*(Size+Gap),0))),I<Wounds?&WoundFullBrush:&WoundEmptyBrush,ESlateDrawEffect::None,Fill(I<Wounds?WoundFullBrush:WoundEmptyBrush));
+        {
+            const FVector2D Slot=TopLeft+FVector2D(I*(Size+Gap),0);
+            if(I<Wounds&&Token)
+            {
+                const float T=Size*1.3f;const FVector2D C=Slot+FVector2D(Size,Size)*.5f;
+                FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(T,T),FSlateLayoutTransform(C-FVector2D(T,T)*.5f)),&WoundTokenBrush,ESlateDrawEffect::None,FLinearColor::White);
+                continue;
+            }
+            FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(FVector2D(Size,Size),FSlateLayoutTransform(Slot)),I<Wounds?&WoundFullBrush:&WoundEmptyBrush,ESlateDrawEffect::None,Fill(I<Wounds?WoundFullBrush:WoundEmptyBrush));
+        }
     }
     void DrawRivals(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {

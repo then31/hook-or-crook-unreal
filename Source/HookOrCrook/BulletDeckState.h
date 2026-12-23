@@ -4,7 +4,7 @@
 // Shared bullet deck. Physical card IDs preserve the five Eat Lead copies.
 struct FHookBulletDeckState
 {
-    TArray<int32> DrawPile,Discard,Removed;
+    TArray<int32> DrawPile,Discard;
     int32 Current=INDEX_NONE;
     bool bRevealing=false,bRestocking=false;
     FRandomStream Random;
@@ -16,11 +16,6 @@ struct FHookBulletDeckState
     {
         if(bRevealing||bRestocking||DrawPile.IsEmpty())return false;
         Current=DrawPile.Pop();bRevealing=true;return true;
-    }
-    bool RetireCurrent()
-    {
-        if(bRevealing||bRestocking||Current!=6||!Discard.Contains(Current))return false;
-        Discard.RemoveSingle(Current);Removed.Add(Current);return true;
     }
     bool BeginRestock()
     {
