@@ -68,12 +68,18 @@
 
     // --- Observador ---
     int32 SoundBits(int32 P) const {return (Duel.Poison[P]?1:0)|(Duel.Frozen[P]?2:0)|(Duel.NoTarget[P]?4:0)|(Duel.Shield[P]?8:0);}
+    // Da por oído todo lo que hay en la mesa.
+    void HearNothing()
+    {
+        Heard.Drum=DrumSpinStart;Heard.Events=Duel.EventSerial;Heard.Discard=SettledDiscard().Num();Heard.Phase=Duel.Phase;Heard.Action=Duel.Serial;Heard.Turn=Duel.Turn;
+        for(int32 P=0;P<Duel.PlayerCount;++P){Heard.Wounds[P]=Duel.Wounds[P];Heard.Bits[P]=SoundBits(P);Heard.Cards[P]=Duel.Hands[P].Num();Heard.Alive[P]=Duel.Alive(P);}
+    }
     // Partida nueva: se reparte la mano y nada de lo anterior cuenta como cambio.
     void ResetSounds()
     {
         const FSoundSeen Before=Heard;Heard=FSoundSeen();SoundQueue.Reset();
-        Heard.MenuScreen=MenuScreen;Heard.MenuFocus=Before.MenuFocus;Heard.Drum=DrumSpinStart;Heard.Events=Duel.EventSerial;Heard.Discard=Duel.Discard.Num();Heard.Phase=Duel.Phase;Heard.Action=Duel.Serial;
-        for(int32 P=0;P<Duel.PlayerCount;++P){Heard.Wounds[P]=Duel.Wounds[P];Heard.Bits[P]=SoundBits(P);Heard.Cards[P]=Duel.Hands[P].Num();Heard.Alive[P]=Duel.Alive(P);}
+        Heard.MenuScreen=MenuScreen;Heard.MenuFocus=Before.MenuFocus;Heard.Drum=DrumSpinStart;Heard.Events=Duel.EventSerial;Heard.Discard=SettledDiscard().Num();Heard.Phase=Duel.Phase;Heard.Action=Duel.Serial;
+        HearNothing();
         for(int32 I=0;I<5;++I)SfxVaried(TEXT("CardDraw"),.5f,.05f+I*.075f);
         Heard.Turn=Duel.Turn;Sfx(Duel.Active==LocalPlayer?TEXT("TurnMine"):TEXT("TurnOther"),.55f,.65f);
     }
@@ -153,8 +159,9 @@
         ObserveReveal();ObserveDie();ObservePlayers();
         if(Duel.Serial!=Heard.Action)
         {Heard.Action=Duel.Serial;if(!Duel.Stack.IsEmpty()&&Duel.Stack.Last().Serial==Duel.Serial){if(Duel.Stack.Last().Card/4==4)Sfx(TEXT("Outlawed"),.8f);else SfxVaried(TEXT("CardPlay"),.8f);}}
-        if(Duel.Discard.Num()>Heard.Discard)SfxVaried(TEXT("CardDiscard"),.4f,.12f);
-        Heard.Discard=Duel.Discard.Num();
+        // Suena cuando llega a la pila, no cuando el motor la descarta (ChainUi.inl).
+        const int32 Settled=SettledDiscard().Num();if(Settled>Heard.Discard)SfxVaried(TEXT("CardDiscard"),.4f,.12f);
+        Heard.Discard=Settled;
         const bool Shuffling=bDuelRecycling&&bDuelShuffleStarted;if(Shuffling&&!Heard.bShuffle)Sfx(TEXT("Shuffle"),.7f);Heard.bShuffle=Shuffling;
         if(Duel.Turn!=Heard.Turn){Heard.Turn=Duel.Turn;if(Duel.Phase!=EHookDuelPhase::Finished)Sfx(Duel.Active==LocalPlayer?TEXT("TurnMine"):TEXT("TurnOther"),.55f,.1f);}
         if(Duel.Phase!=Heard.Phase){if(Heard.Phase==EHookDuelPhase::ChooseTarget&&Duel.Phase==EHookDuelPhase::Attack)Sfx(TEXT("AimLock"),.6f);Heard.Phase=Duel.Phase;}

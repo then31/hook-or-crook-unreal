@@ -37,6 +37,7 @@ public:
     void ShuffleActions();
     void FinishActionRestock();
     void ReconcileActionDiscard(const TArray<int32>& Ids);
+    void LandActionDiscard(int32 Id); // la interfaz ya la trajo volando: aparece quieta en la pila
     void SetActionDeckVisible(bool Visible);
     TArray<int32> ActionDiscardIds;
     void ResetPhysicalCards();

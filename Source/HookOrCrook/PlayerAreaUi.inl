@@ -104,7 +104,7 @@
         const FVector2D W(600,1896);const int32 Wounds=bDuel?Duel.Wounds[0]:0;
         DrawWoundRow(G,E,L+2,W,Wounds,43.f,14.f);
         if(Alive)TextAt(G,E,L+2,FString::Printf(TEXT("%d de 4 heridas"),Wounds),Barlow(38,600),W+FVector2D(0,57),Hex(TEXT("E8D6B8")));
-        else TextAt(G,E,L+2,TEXT("ELIMINADO"),SpacedBarlow(41,700),W+FVector2D(0,57),Hex(TEXT("C2321F")));
+        else TextAt(G,E,L+2,OutLabel(LocalPlayer),SpacedBarlow(41,700),W+FVector2D(0,57),Hex(TEXT("C2321F")));
         // Estados sobre las heridas.
         TArray<FPill> Pills=RivalPills(0);
         if(bDuel&&Alive&&Duel.Shield[0])Pills.Add({TEXT("ESCUDO"),2,&PillShieldBrush,Hex(TEXT("8FE3EE"))});
@@ -257,9 +257,9 @@
     }
     // Detalle de la carta (al pasar el cursor o al seleccionarla), en la franja derecha bajo las placas de los rivales.
     // Con la carta seleccionada, la franja tapa la instrucción del panel: el estado ("Lista para jugar." o el motivo) va al pie.
-    void DrawCardDetail(const FGeometry& G,FSlateWindowElementList& E,int32 L,int32 CardId,const FString& Footer=FString(),bool bFooterOk=true) const
+    void DrawCardDetail(const FGeometry& G,FSlateWindowElementList& E,int32 L,int32 CardId,const FString& Footer=FString(),bool bFooterOk=true,const FBox2D* At=nullptr) const
     {
-        const FBox2D Band=RightBandRect();const FVector2D Pos=Band.Min,Size=Band.GetSize();
+        const FBox2D Band=At?*At:RightBandRect();const FVector2D Pos=Band.Min,Size=Band.GetSize();
         FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(Size,FSlateLayoutTransform(Pos)),&DetailBrush,ESlateDrawEffect::None,Fill(DetailBrush));
         const int32 Type=FMath::Clamp(CardId/4,0,16);const auto& Info=FHookActionCardInfo::ForId(CardId);
         const float ArtH=FMath::Min(495.f,Size.Y-56),ArtW=ArtH*350.f/495.f;

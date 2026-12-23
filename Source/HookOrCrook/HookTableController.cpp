@@ -411,6 +411,17 @@ void AHookTableController::ReconcileActionDiscard(const TArray<int32>& Ids)
         Card->SetPose(HookActionDiscard(102+I*2.f),FRotator(0,90,0).Quaternion(),FHookTableLayout::ActionDiscardSize(),false);
     }
 }
+void AHookTableController::LandActionDiscard(int32 Id)
+{
+    if(ActionDiscardIds.Contains(Id)||!FaceMaterials.IsValidIndex(Id/4))return;
+    RemovePhysicalCard(Id); // la de tu mano sigue oculta en su sitio: se crea de nuevo para que no venga deslizándose
+    auto Card=GetWorld()->SpawnActor<AHookCardActor>();if(!Card)return;
+    PhysicalCards.Add(Id,Card);ActionDiscardIds.Add(Id);bHasPlayedAction=true;
+    Card->CardId=Id;Card->bPlayed=true;Card->SetActorEnableCollision(false);
+    Card->SetAppearance(FaceMaterials[Id/4],BackMaterial,EdgeMaterial);
+    Card->SetPose(HookActionDiscard(100+ActionDiscardIds.Num()*2.f),FRotator(0,90,0).Quaternion(),FHookTableLayout::ActionDiscardSize(),false);
+    Card->Tick(0.f); // toma ya su tamaño: sin esto se veía un fotograma en gris
+}
 void AHookTableController::ResetPhysicalCards()
 {
     for(auto& Pair:PhysicalCards)if(IsValid(Pair.Value))Pair.Value->Destroy();PhysicalCards.Empty();bHasPlayedAction=false;
@@ -458,6 +469,7 @@ bool AHookTableController::RevealBullet()
     if(!BulletDeck.Reveal()){NewCard->Destroy();return false;}
     if(IsValid(BulletDeckVisual))BulletDeckVisual->SetActorHiddenInGame(true);
     BulletDiscardActors.Add(NewCard);
+    if(IsValid(RevealedBullet)&&RevealedBullet->GetRootComponent())RevealedBullet->GetRootComponent()->SetVisibility(true,true); // la anterior ya no está en juego
     RevealedBullet=NewCard;NewCard->bPlayed=true;NewCard->SetActorEnableCollision(false);
     NewCard->SetAppearance(BulletMaterials[FHookBulletDeckState::TypeOf(BulletDeck.Current)],BulletBack,EdgeMaterial);
     BulletRevealStarted=GetWorld()->GetTimeSeconds();
@@ -563,5 +575,6 @@ void AHookTableController::RefreshBulletRulesPresentation()
         Card->SetPose(HookBulletDiscard(102+BulletDiscardActors.Num()*2.f),HookBulletDiscardTilt(),FHookTableLayout::BulletDiscardSize(),false);
         BulletDiscardActors.Add(Card);RevealedBullet=Card;
     }
+    if(bRevealOverlay&&IsValid(RevealedBullet)&&RevealedBullet->GetRootComponent())RevealedBullet->GetRootComponent()->SetVisibility(false,true);
     if(IsValid(BulletDeckVisual))BulletDeckVisual->SetActorHiddenInGame(true);
 }

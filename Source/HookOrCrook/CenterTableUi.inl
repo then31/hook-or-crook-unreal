@@ -63,23 +63,24 @@
     // Número del tambor, rótulos y "Última: <bala>".
     void DrawTableCenter(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
-        const FVector2D Drum=FHookTableLayout::DrumCenter();
+        const FVector2D Drum=FHookTableLayout::DrumCenter();const float Lit=1.f-.72f*DuelEase(); // en el duelo se apagan con la mesa
         const bool Restock=Controller->CanRestockBullets();
         const FString Count=FString::FromInt(Controller->RemainingBullets());
         const FSlateFontInfo Number=Pirata(91);const FVector2D NumberSize=Measure(Count,Number);
-        TextAt(G,E,L,Count,Number,Drum-NumberSize*.5f,Hex(TEXT("2A1608")));
+        TextAt(G,E,L,Count,Number,Drum-NumberSize*.5f,Hex(TEXT("2A1608"),Lit));
         const FString Label=Restock?TEXT("RECARGAR EL TAMBOR"):TEXT("MAZO DE BALAS");
         FLinearColor LabelColor=Restock?Hex(TEXT("FFCF6A")):Hex(TEXT("E8C98A"));
         if(Restock)LabelColor.A=.65f+.35f*FMath::Sin(float(AnimationTime)*4.f);
+        LabelColor.A*=Lit;
         const FSlateFontInfo LabelFont=SpacedBarlow(36,700);const FVector2D LabelSize=Measure(Label,LabelFont);
         TextAt(G,E,L,Label,LabelFont,FVector2D(Drum.X-LabelSize.X*.5f,1574),LabelColor);
         if(bBulletHovered&&!Restock&&!Controller->IsBulletRevealing())
             SignalCircle(G,E,L,Drum,FHookTableLayout::DrumRadius+14,Hex(TEXT("FFCF6A"),.7f),3);
         const TArray<int32>& Discard=Controller->GetBulletDiscard();
-        if(!Discard.IsEmpty()&&!Controller->IsBulletRevealing()&&!Controller->IsBulletRestocking())
+        if(!Discard.IsEmpty()&&!BulletInPlay()&&!Controller->IsBulletRevealing()&&!Controller->IsBulletRestocking())
         {
             const FString Last=FString::Printf(TEXT("Última: %s"),FHookBulletCardInfo::ForType(FHookBulletDeckState::TypeOf(Discard.Last())).Name);
             const FSlateFontInfo Font=Barlow(36,600);const FVector2D Size=Measure(Last,Font);
-            TextAt(G,E,L,Last,Font,FVector2D(FHookTableLayout::BulletDiscardCenter().X-Size.X*.5f,1574),Hex(TEXT("D9C3A0")));
+            TextAt(G,E,L,Last,Font,FVector2D(FHookTableLayout::BulletDiscardCenter().X-Size.X*.5f,1574),Hex(TEXT("D9C3A0"),Lit));
         }
     }

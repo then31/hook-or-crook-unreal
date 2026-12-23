@@ -8,7 +8,7 @@
 
     // --- Geometría (unidades de diseño 3840 x 2160) ---
     // Menú principal: 0 jugar, 1 amigos (próximamente), 2 pistoleros, 3 cómo se juega, 4 opciones (etapa 7), 5 salir.
-    // 3: opciones (40-42 cámara de duelo, 50-54 volumen de efectos, 60-64 de la música, 43 volver).
+    // 3: opciones (40-42 cámara de duelo, 50-54 volumen de efectos, 60-64 de la música, 70-72 velocidad, 43 volver).
     static FBox2D HomeButtonRect(int32 Id)
     {
         if(Id==5)return FBox2D(FVector2D(1060,2030),FVector2D(1334,2100));
@@ -31,7 +31,7 @@
     TArray<int32> MenuIds(int32 Screen) const
     {
         if(Screen==1)return {0,2,3,4,5};
-        if(Screen==3)return {40,41,42,50,51,52,53,54,60,61,62,63,64,43};
+        if(Screen==3)return {40,41,42,70,71,72,50,51,52,53,54,60,61,62,63,64,43};
         return {0,1,2,3,4,10,11,12,13,14,20,21,22,30,31};
     }
     int32 MenuHit(FVector2D P) const
@@ -70,6 +70,7 @@
             if(Id>=40&&Id<43)SetDuelCamera(Id-40);
             else if(Id>=50&&Id<=54)SetEffectsStep(Id-50);
             else if(Id>=60&&Id<=64)SetMusicStep(Id-60);
+            else if(Id>=70&&Id<=72)SetPaceStep(Id-70);
             else if(Id==43){MenuScreen=1;MenuFocus=4;}
         }
     }

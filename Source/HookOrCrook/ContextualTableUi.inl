@@ -66,22 +66,29 @@
             DrawCrosshair(G,E,L+1,TargetMarkCenter(Duel.Target),TargetMarkRadius(Duel.Target),true,10.f);
         if(Picked!=INDEX_NONE&&AimAllowed(Picked))DrawCrosshair(G,E,L+2,TargetMarkCenter(Picked),TargetMarkRadius(Picked),bMainPick,float(AnimationTime-AimPickedAt));
         if(Hover!=INDEX_NONE&&Hover!=Picked)DrawCrosshair(G,E,L+1,TargetMarkCenter(Hover),TargetMarkRadius(Hover),bMainPick,1.f,.5f);
-        // Sobre una placa oscura: suelto encima de las figuras apenas se leía.
-        {
-            const FString Hint=HasActionChoice()?Duel.ChoiceTitle:FString(TEXT("Elige tu objetivo"));
-            const FSlateFontInfo HF=SpacedBarlow(38,700);const FVector2D HS=Measure(Hint,HF);
-            const FVector2D Pad(44,16),Box=HS+Pad*2,At=FVector2D(1920,790)-Box*.5f;
-            const auto White=FCoreStyle::Get().GetBrush("WhiteBrush");
-            FSlateDrawElement::MakeBox(E,L+4,G.ToPaintGeometry(Box,FSlateLayoutTransform(At)),White,ESlateDrawEffect::None,Hex(TEXT("140A06"),.82f));
-            FSlateDrawElement::MakeBox(E,L+4,G.ToPaintGeometry(FVector2D(Box.X,3),FSlateLayoutTransform(At+FVector2D(0,Box.Y-3))),White,ESlateDrawEffect::None,FLinearColor(Gold.R,Gold.G,Gold.B,.8f));
-            TextAt(G,E,L+5,Hint,HF,At+Pad,Hex(TEXT("FFF4DE")));
-        }
+        DrawAimTitle(G,E,L+4);
     }
+    // Lo primero que toca hacer, en grande y en el centro, entre los rivales y los mazos (pedido del usuario, 22/12/2026).
+    bool bAimTitle=false;double AimTitleAt=-100;
+    void TickAimTitle(){if(TableAiming()!=bAimTitle){bAimTitle=!bAimTitle;AimTitleAt=AnimationTime;}}
+    void DrawAimTitle(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
+    {
+        const FString Title=HasActionChoice()?Duel.ChoiceTitle:FString(TEXT("Elige tu objetivo"));
+        const float Age=float(AnimationTime-AimTitleAt),In=DuelSmooth(Age/.3f),Pop=1.f+.22f*(1.f-In),Beat=.5f+.5f*FMath::Sin(float(AnimationTime)*3.2f);
+        float Px=196;while(Px>84&&Measure(Title,Pirata(Px)).X>2300)Px-=4;
+        const FSlateFontInfo F=Pirata(Px*Pop);const FVector2D S=Measure(Title,F),C(1920,1078);
+        // Sombra suave detrás para que se lea sobre el borde de la mesa.
+        for(int32 K=0;K<6;++K)
+        {
+            const FVector2D B=FVector2D(S.X+420,S.Y+150)*(1.f-K*.11f);
+            FSlateDrawElement::MakeBox(E,L,G.ToPaintGeometry(B,FSlateLayoutTransform(C-B*.5f)),&AimShadeBrush,ESlateDrawEffect::None,Hex(TEXT("0A0404"),.13f*In));
+        }
+        GlowText(G,E,L+1,Title,F,C.X,C.Y-S.Y*.5f,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),11,Hex(TEXT("FF4A32")),16+8*Beat,In);
+    }
+    FSlateRoundedBoxBrush AimShadeBrush{FLinearColor::White,170.f};
     void DrawCompactDecision(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
         // Rediseño v1, etapa 4: barra de turno arriba a la izquierda y tu retrato; las indicaciones van al panel de acción.
         DrawTurnBar(G,E,L);
         DrawPlayerArea(G,E,L);
-        if(HandChoosing()||HasCardPanel()||TableAiming())return;
-        DrawPendingStack(G,E,L);
     }

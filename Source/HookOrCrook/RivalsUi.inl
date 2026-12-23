@@ -25,6 +25,7 @@
         return Free[FMath::Clamp(P-1,0,Free.Num()-1)];
     }
     int32 CastOf(int32 P) const {return P==0?LocalCast:RivalCast(P);}
+    FString OutLabel(int32 P) const {return CastInfo(FMath::Clamp(CastOf(P),0,4)).bFeminine?TEXT("ELIMINADA"):TEXT("ELIMINADO");}
     FString Who(int32 P) const {return P==0?FString(TEXT("Tú")):FString(CastInfo(RivalCast(P)).Name);}
     // Las reglas nombran a los bots "Bot N"; la mesa muestra su personaje.
     FString CastNames(const FString& Text) const
@@ -189,16 +190,19 @@
             const bool Alive=!bDuel||Duel.Alive(P);
             const bool Dimmed=TableAiming()&&!AimAllowed(P);
             const bool AimFocus=TableAiming()&&AimAllowed(P)&&(AimAt(AimMouse)==P||PickedAim()==P);
-            // En el duelo el contorno rojo es del atacante y los testigos quedan en penumbra.
+            // En el duelo, contorno rojo para quien ataca y azul para quien se defiende; los testigos quedan en penumbra.
             const bool Dueling=DuelZoom>.3f;const bool Target=Dueling?P==DuelAtt&&P!=DuelDef&&DuelIn[P]>.3f:IsMarkedTarget(P);
+            const bool Defends=Dueling&&P==DuelDef&&Alive&&DuelIn[P]>.3f;
+            // El velo del duelo (SyncVeil) cae también sobre las dos figuras: se les devuelve la luz que quita.
+            const float Veil=1.f-VeilAlpha();
             float Brightness=1.f;if(!Alive)Brightness=.5f;else if(Dimmed)Brightness=.45f;else if(bDuel&&Duel.Active==P)Brightness=1.14f;
-            if(DuelZoom>0)Brightness=FMath::Lerp(FMath::Lerp(Brightness,Alive?.34f:.2f,DuelEase()),Alive?1.f:.5f,DuelSmooth(DuelIn[P]));
-            if(Hit>=0&&Hit<.35f)Brightness+=1.1f*(1-Hit/.35f);
+            if(DuelZoom>0)Brightness=FMath::Lerp(FMath::Lerp(Brightness,Alive?.5f:.3f,DuelEase()),(Alive?1.f:.5f)/Veil,DuelSmooth(DuelIn[P]));
+            if(Hit>=0&&Hit<.35f)Brightness+=1.1f*(1-Hit/.35f)/Veil;
             Mid->SetScalarParameterValue(TEXT("Brightness"),Brightness);
             Mid->SetScalarParameterValue(TEXT("Desaturation"),Alive?0.f:1.f);
             const float Pulse=.85f+.15f*FMath::Sin(float(AnimationTime)*3.f);
-            Mid->SetScalarParameterValue(TEXT("GlowStrength"),Target?.55f*Pulse:AimFocus?.5f:0.f);
-            Mid->SetVectorParameterValue(TEXT("GlowColor"),Target?FLinearColor(1.f,.045f,.028f,1):FLinearColor(1.f,.62f,.14f,1));
+            Mid->SetScalarParameterValue(TEXT("GlowStrength"),Target||Defends?.55f*Pulse:AimFocus?.5f:0.f);
+            Mid->SetVectorParameterValue(TEXT("GlowColor"),Defends?FLinearColor(.03f,.36f,1.f,1)*(1.f/Veil):Target?FLinearColor(1.f,.045f,.028f,1)*(Dueling?1.f/Veil:1.f):FLinearColor(1.f,.62f,.14f,1));
         }
     }
     // Fases en las que el objetivo elegido se marca en la mesa.
@@ -219,6 +223,7 @@
     FSlateRoundedBoxBrush PlateBrush{Hex(TEXT("1B0D09"),.9f),14.f,Hex(TEXT("7A5A2E")),3.f};
     FSlateRoundedBoxBrush PlateTurnBrush{Hex(TEXT("1B0D09"),.92f),14.f,Hex(TEXT("E8B84A")),5.f};
     FSlateRoundedBoxBrush PlateTargetBrush{Hex(TEXT("2A0B08"),.94f),14.f,Hex(TEXT("FF4A32")),5.f};
+    FSlateRoundedBoxBrush PlateDefendBrush{Hex(TEXT("08161F"),.94f),14.f,Hex(TEXT("3FA9FF")),5.f};
     FSlateRoundedBoxBrush PlateSideBrush{Hex(TEXT("241A06"),.94f),14.f,Hex(TEXT("FFD23F")),5.f};
     FString TargetPlateLabel(int32 P) const
     {
@@ -257,7 +262,7 @@
         const FRivalSeat S=RivalSeat(P);const bool Alive=!bDuel||Duel.Alive(P);
         const FString Label=TargetPlateLabel(P);const bool Target=!Label.IsEmpty();
         float W=Measure(Who(P),Pirata(67)).X;
-        const float RowW=Alive?4*38.f+3*14.f+24.f+Measure(CardsLabel(P),Barlow(41,600)).X:Measure(TEXT("ELIMINADO"),SpacedBarlow(41,700)).X;
+        const float RowW=Alive?4*38.f+3*14.f+24.f+Measure(CardsLabel(P),Barlow(41,600)).X:Measure(OutLabel(P),SpacedBarlow(41,700)).X;
         W=FMath::Max(W,RowW);
         float PillW=0;const TArray<FPill> Pills=RivalPills(P);
         for(const FPill& Pill:Pills)PillW+=Measure(Pill.Label,SpacedBarlow(34,700)).X+38+48+14;
@@ -322,7 +327,7 @@
                 TextAt(G,E,L+2,Cards,CardsFont,FVector2D(X0+4*38.f+3*14.f+24.f,Y+(46-Measure(Cards,CardsFont).Y)*.5f),CardsColor);
                 Y+=46;
             }
-            else{Y+=6;Centered(TEXT("ELIMINADO"),SpacedBarlow(41,700),Hex(TEXT("C2321F")),50);}
+            else{Y+=6;Centered(OutLabel(P),SpacedBarlow(41,700),Hex(TEXT("C2321F")),50);}
             const TArray<FPill> Pills=RivalPills(P);
             if(!Pills.IsEmpty())
             {

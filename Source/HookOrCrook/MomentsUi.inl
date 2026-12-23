@@ -191,8 +191,10 @@
         if(SpectatorAlpha>0)DrawSpectatorTargets(G,E,L+5,SpectatorAlpha);
         const float Panel=FMath::Max(DefenseAlpha,SpectatorAlpha),Hand=HandRowAlpha();
         if(Panel>0)DrawDuelPanel(G,E,L+5,Panel);
+        DrawChainFlights(G,E,L+14);
         if(RevealAlpha>0)DrawRevealMoment(G,E,L+30,RevealAlpha);
         if(Hand>0)DrawHandRow(G,E,RevealAlpha>0?L+34:L+5,Hand);
+        if(OutShown())DrawOutPanel(G,E,L+8);
     }
 
     void DrawHandRow(const FGeometry& G,FSlateWindowElementList& E,int32 L,float Alpha) const
@@ -233,6 +235,7 @@
         FString Hint=Hurts?TEXT("Elige una defensa o recibe el daño"):TEXT("Puedes jugar una carta o dejar que la bala se resuelva");
         if(DuelPicking())Hint=TEXT("Toca la carta que quieres cancelar");
         else if(!Duel.Alive(LocalPlayer))Hint=CastInfo(FMath::Clamp(LocalCast,0,4)).bFeminine?TEXT("Estás eliminada · solo miras"):TEXT("Estás eliminado · solo miras");
+        else if(!Mine&&(Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::RevealResponse))Hint=TEXT("Esperando si alguien responde…");
         else if(!Mine)Hint=FString::Printf(TEXT("%s decide si responde…"),*Who(Duel.DecisionPlayer()));
         else if(Duel.Phase==EHookDuelPhase::Response)Hint=CanPlay?TEXT("Puedes cancelar la última carta con Outlawed o dejar que se resuelva"):TEXT("No puedes responder: la carta se resuelve sola");
         else if(Duel.Phase==EHookDuelPhase::RevealResponse)Hint=CanPlay?TEXT("Puedes jugar una carta rápida antes de que la bala actúe"):TEXT("No tienes cartas rápidas: la bala sigue su curso");

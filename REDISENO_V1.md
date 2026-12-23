@@ -116,6 +116,14 @@ Elenco: los 5 personajes pintados reemplazan a los retratos circulares de los bo
 - **Tu mano se ve siempre** en la escena de la bala y en cualquier duelo: brilla lo que puedes jugar ya, a todo color lo que podrás jugar en este disparo y apagado lo que no sirve.
 - **Las cartas anuladas por Outlawed** se quedan en la cadena, en gris y con el sello "ANULADA".
 
+- **La cadena se queda en juego hasta el final** (`ChainUi.inl`): el motor descarta cada carta al resolverse, pero la mesa la retiene. Al acabar la cadena, todas se juntan en abanico y saltan una tras otra a la pila; en el duelo la bala hace lo mismo hacia la suya. Si el descarte se baraja antes, lo retenido vuelve al mazo con las demás. Los rivales no disparan hasta que las cartas han llegado.
+- **La cadena sustituye al recuadro "Acciones pendientes"** (`TableRowUi.inl`): sobre el botón, en un fondo negro, se ven solo las cartas jugadas, pequeñas, y encima de cada una la cara de quien la jugó. Al pasar el ratón por una se lee su efecto y se marca a quién apunta. Si miras una carta de tu mano, la cadena se encoge y se aparta sin desaparecer.
+- **Elegir objetivo:** el aviso pequeño que tapaba la placa del rival del centro es ahora un título grande en Pirata One, entre los rivales y los mazos (`DrawAimTitle`). Sirve también para las cartas que piden objetivo.
+- **Aura del que se defiende:** en el duelo el atacante lleva contorno rojo y el defensor azul, igual que el borde de sus placas. Si el defensor cae, se apaga.
+- **Velo del duelo:** un plano 3D oscurece la mesa, el tambor, el dado, los mazos y los testigos. Las dos figuras del duelo se compensan para conservar su luz.
+- **Ritmo:** una sola espera por carta en vez de una por jugador, turnos ajenos más ágiles, "Velocidad de la partida" en Opciones y en la pausa, y atajos al quedar eliminado (`PaceUi.inl`).
+- **Pruebas nuevas:** `chain_hold`, `chain_recycle`, `pace_card`, `pace_answer`, `out`, `out_end`.
+
 **Impacto de @#$%! (retirado el 22/12/2026, ver arriba):**
 - El arte de la carta a pantalla completa, oscurecido en los bordes.
 - "@#$%!" en Pirata One de 528 con brillo naranja; debajo, "Todos los que no estén congelados reciben 1 daño inevitable".

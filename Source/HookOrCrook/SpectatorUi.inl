@@ -66,7 +66,7 @@
     bool SpectatorKeep() const
     {return SpectatorWanted()||(SpectatorHold>0&&bDuel&&MenuScreen==0&&DuelCamera!=1&&!IsLocalDecision()&&!BlastHolding()&&Duel.Phase!=EHookDuelPhase::Finished);}
     bool SpectatorShown() const {return SpectatorAlpha>.5f&&SpectatorKeep();}
-    float SpectatorBeat() const {return DuelCamera==2?1.1f:2.2f;}
+    float SpectatorBeat() const {return DuelCamera==2?1.1f:1.7f;}
     void ResetSpectatorShot()
     {
         SpectatorOrder.Reset();SpectatorResults.Reset();SpectatorKey=INDEX_NONE;SpectatorDefender=INDEX_NONE;
@@ -253,10 +253,11 @@
     // --- Pantalla de opciones (menú principal) ---
     static FBox2D OptionsRect(int32 Id)
     {
-        if(Id>=40&&Id<43){const float Y=730+(Id-40)*140;return FBox2D(FVector2D(1420,Y),FVector2D(2420,Y+120));}
+        if(Id>=40&&Id<43){const float X=1300+(Id-40)*418;return FBox2D(FVector2D(X,650),FVector2D(X+404,760));}
+        if(Id>=70&&Id<=72){const float X=1300+(Id-70)*418;return FBox2D(FVector2D(X,985),FVector2D(X+404,1095));}
         if(Id==43)return FBox2D(FVector2D(115,86),FVector2D(230,201));
-        if(Id>=50&&Id<=54){const float X=1420+(Id-50)*204;return FBox2D(FVector2D(X,1420),FVector2D(X+184,1530));}
-        if(Id>=60&&Id<=64){const float X=1420+(Id-60)*204;return FBox2D(FVector2D(X,1650),FVector2D(X+184,1760));}
+        if(Id>=50&&Id<=54){const float X=1300+(Id-50)*251;return FBox2D(FVector2D(X,1320),FVector2D(X+236,1430));}
+        if(Id>=60&&Id<=64){const float X=1300+(Id-60)*251;return FBox2D(FVector2D(X,1575),FVector2D(X+236,1685));}
         return FBox2D(FVector2D(-1,-1),FVector2D(-1,-1));
     }
     void DrawOptionsScreen(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
@@ -268,22 +269,23 @@
             FSlateDrawElement::MakeBox(E,L+4,G.ToPaintGeometry(B.GetSize(),FSlateLayoutTransform(B.Min)),&Br,ESlateDrawEffect::None,Fill(Br));
             const FVector2D BC=B.GetCenter();SignalLines(G,E,L+5,{BC+FVector2D(12,-26),BC+FVector2D(-14,0),BC+FVector2D(12,26)},Hex(TEXT("E8C98A")),6);
         }
-        const FBox2D Panel(FVector2D(1300,300),FVector2D(2540,1900));
+        const FBox2D Panel(FVector2D(1180,290),FVector2D(2660,1830));
         FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(Panel.GetSize(),FSlateLayoutTransform(Panel.Min)),&SetupPanelBrush,ESlateDrawEffect::None,Fill(SetupPanelBrush));
-        GlowText(G,E,L+3,TEXT("Opciones"),Pirata(130),1920,350,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),10,Hex(TEXT("FF6A2A")),16,1.f);
-        TextAt(G,E,L+3,TEXT("CÁMARA DE DUELO"),SpacedBarlow(38,700),FVector2D(1420,650),Hex(TEXT("E8B84A")));
-        for(int32 I=0;I<3;++I)
+        GlowText(G,E,L+3,TEXT("Opciones"),Pirata(130),1920,325,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),10,Hex(TEXT("FF6A2A")),16,1.f);
+        auto Header=[&](const TCHAR* Text,float Y){TextAt(G,E,L+3,Text,SpacedBarlow(38,700),FVector2D(1300,Y),Hex(TEXT("E8B84A")));};
+        Header(TEXT("CÁMARA DE DUELO"),578);Header(TEXT("VELOCIDAD DE LA PARTIDA"),913);Header(TEXT("VOLUMEN DE EFECTOS"),1248);Header(TEXT("VOLUMEN DE MÚSICA"),1503);
+        for(int32 Row=40;Row<=70;Row+=30)
         {
-            const FBox2D R=OptionsRect(40+I);const bool On=DuelCamera==I,Hover=!On&&MenuFocus==40+I;
-            const FSlateBrush& B=On?ToggleOnBrush:Hover?ToggleHoverBrush:ToggleOffBrush;
-            FSlateDrawElement::MakeBox(E,L+3,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&B,ESlateDrawEffect::None,Fill(B));
-            const FSlateFontInfo F=Barlow(52,700);const FVector2D S=Measure(DuelCameraLabel(I),F);
-            TextAt(G,E,L+4,DuelCameraLabel(I),F,FVector2D(R.Min.X+48,R.GetCenter().Y-S.Y*.5f),On?Hex(TEXT("1B0D09")):Hex(TEXT("E8D6B8")));
+            for(int32 I=0;I<3;++I)
+            {
+                const FBox2D R=OptionsRect(Row+I);const bool On=(Row==40?DuelCamera:PaceStep)==I,Hover=!On&&MenuFocus==Row+I;
+                const FSlateBrush& B=On?ToggleOnBrush:Hover?ToggleHoverBrush:ToggleOffBrush;
+                FSlateDrawElement::MakeBox(E,L+3,G.ToPaintGeometry(R.GetSize(),FSlateLayoutTransform(R.Min)),&B,ESlateDrawEffect::None,Fill(B));
+                const TCHAR* Label=Row==40?DuelCameraLabel(I):PaceLabel(I);const FSlateFontInfo F=Barlow(38,700);const FVector2D S=Measure(Label,F);
+                TextAt(G,E,L+4,Label,F,R.GetCenter()-S*.5f,On?Hex(TEXT("1B0D09")):Hex(TEXT("E8D6B8")));
+            }
+            TextAt(G,E,L+3,Row==40?DuelCameraNote(DuelCamera):PaceNote(PaceStep),Barlow(36,500),FVector2D(1300,Row==40?782:1117),Hex(TEXT("D9C3A0")));
         }
-        float Y=1172;
-        for(const FString& Line:WrapWords(DuelCameraNote(DuelCamera),Barlow(42,500),1000)){TextAt(G,E,L+3,Line,Barlow(42,500),FVector2D(1420,Y),Hex(TEXT("D9C3A0")));Y+=52;}
-        TextAt(G,E,L+3,TEXT("VOLUMEN DE EFECTOS"),SpacedBarlow(38,700),FVector2D(1420,1344),Hex(TEXT("E8B84A")));
-        TextAt(G,E,L+3,TEXT("VOLUMEN DE MÚSICA"),SpacedBarlow(38,700),FVector2D(1420,1574),Hex(TEXT("E8B84A")));
         for(int32 Row=50;Row<=60;Row+=10)for(int32 I=0;I<=VolumeSteps;++I)
         {
             const FBox2D R=OptionsRect(Row+I);const bool On=(Row==50?EffectsStep():MusicStep())==I,Hover=!On&&MenuFocus==Row+I;
@@ -292,5 +294,5 @@
             const FString Label=I==0?FString(TEXT("No")):EffectsLabel(I);const FSlateFontInfo F=Barlow(46,700);const FVector2D S=Measure(Label,F);
             TextAt(G,E,L+4,Label,F,R.GetCenter()-S*.5f,On?Hex(TEXT("1B0D09")):Hex(TEXT("E8D6B8")));
         }
-        TextAt(G,E,L+3,TEXT("Se guarda entre partidas."),Barlow(34,500),FVector2D(1420,1804),Hex(TEXT("A8957A")));
+        TextAt(G,E,L+3,TEXT("Se guarda entre partidas."),Barlow(34,500),FVector2D(1300,1722),Hex(TEXT("A8957A")));
     }

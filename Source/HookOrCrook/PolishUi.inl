@@ -1,7 +1,5 @@
 
     float PanelReveal=0,ButtonGlow=0;
-    int32 SeenActionSerial=0,FlightCard=INDEX_NONE,FlightPlayer=0;
-    double ActionFlightTime=-100;
     int32 LastPreviewCard=INDEX_NONE,PreviousStateBits[6]={},LastVisualTurn=INDEX_NONE;
     double StateFxTime[6]={},TurnFxTime=-100,DieFxTime=-100;
     bool bPreviousDieRolling=false;
@@ -24,12 +22,6 @@
     }
     void ObservePolish()
     {
-        if(Duel.Serial!=SeenActionSerial)
-        {
-            SeenActionSerial=Duel.Serial;
-            if(!Duel.Stack.IsEmpty()&&Duel.Stack.Last().Serial==Duel.Serial)
-            {FlightCard=Duel.Stack.Last().Card;FlightPlayer=Duel.Stack.Last().Actor;ActionFlightTime=AnimationTime;}
-        }
         if(Duel.Turn!=LastVisualTurn){LastVisualTurn=Duel.Turn;TurnFxTime=AnimationTime;}
         for(int32 P=0;P<Duel.PlayerCount;++P)
         {
@@ -83,14 +75,6 @@
             if(Duel.NoTarget[P])SignalCircle(G,E,L,C,R+10,FLinearColor(.67f,.5f,1,.12f),1);
             const float Changed=float(AnimationTime-StateFxTime[P]);
             if(PreviousStateBits[P]&&Changed>=0&&Changed<.9f)SignalCircle(G,E,L,C,R+40*Changed,FLinearColor(.65f,.85f,1,(1-Changed/.9f)*.5f),2);
-        }
-        const float Flight=float(AnimationTime-ActionFlightTime)/.6f;
-        if(FlightCard!=INDEX_NONE&&Flight>=0&&Flight<1&&ActionInspectBrushes.IsValidIndex(FlightCard/4))
-        {
-            const FVector2D From=FlightPlayer==0?FVector2D(1920,1690):AimAnchor(FlightPlayer)+FVector2D(0,200),To(3015,1000);
-            const float T=FHookRevealMotion::Smooth(Flight);const FVector2D Center=FMath::Lerp(From,To,T)+FVector2D(0,-160*FMath::Sin(PI*T));
-            const FVector2D Size=FMath::Lerp(FVector2D(190,271),FVector2D(150,209),T);
-            FSlateDrawElement::MakeBox(E,L+2,G.ToPaintGeometry(Size,FSlateLayoutTransform(Center-Size*.5f)),&ActionInspectBrushes[FlightCard/4],ESlateDrawEffect::NoGamma,FLinearColor(1,1,1,1-FMath::Pow(T,5.f)));
         }
         const float Reveal=Controller->BulletRevealAge()-FHookRevealMotion::Duration;
         if(Controller->CurrentBulletType()!=2&&Reveal>=0&&Reveal<.85f)

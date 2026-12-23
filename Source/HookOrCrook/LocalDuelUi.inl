@@ -21,7 +21,7 @@
     bool BlastHolding() const {return bDuel&&BlastAge()<1.6f;}
     void SyncDuel()
     {
-        ObserveVisualChanges();ObservePolish();ObserveStack();AutoAdvanceWait=0;StackOffset=FMath::Clamp(StackOffset,0,FMath::Max(0,StackView().Num()-4));
+        ObserveVisualChanges();ObservePolish();ObserveStack();AutoAdvanceWait=0;
         if(Duel.BulletRevision!=BulletSeenRevision){BulletSeenRevision=Duel.BulletRevision;Controller->RefreshBulletRulesPresentation();}
         if(Duel.Phase==EHookDuelPhase::ActionChoice||Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::Finished){State.Cancel();InspectSlot=INDEX_NONE;}
         ChoicePage=0;ChoiceSelected=INDEX_NONE;AimSelected=INDEX_NONE;HandSelection.Reset();
@@ -32,13 +32,14 @@
         if(Duel.EventSerial!=FeedSeen)LastFeedAt=AnimationTime;
         if(FeedOffset>0)FeedOffset+=FMath::Max(0,Duel.EventSerial-FeedSeen);
         FeedSeen=Duel.EventSerial;FeedOffset=FMath::Clamp(FeedOffset,0,FMath::Max(0,Duel.Events.Num()-1));
-        State.Target=INDEX_NONE;RivalDelay=RivalDelayTotal=FHookUiAdvancePolicy::RivalDelay(Duel);
+        State.Target=INDEX_NONE;RivalDelay=RivalDelayTotal=FHookUiAdvancePolicy::RivalDelay(Duel,LocalPlayer);
         if(Duel.Phase==EHookDuelPhase::BiteTarget)State.Cancel();
         if(!Duel.PublicDiscards.IsEmpty())
-        {Controller->DiscardActionHand(Duel.PublicDiscards);DiscardRemaining=FMath::Max(DiscardRemaining,.65f+Duel.PublicDiscards.Num()*.055f);Duel.PublicDiscards.Reset();}
+        {const TArray<int32> Now=HoldChainDiscards(Duel.PublicDiscards);if(!Now.IsEmpty())Controller->DiscardActionHand(Now);DiscardRemaining=FMath::Max(DiscardRemaining,.65f+Duel.PublicDiscards.Num()*.055f);Duel.PublicDiscards.Reset();}
         if(Duel.Blasts!=BlastSeen){BlastSeen=Duel.Blasts;BlastAt=AnimationTime;Controller->StartBlast();}
         if(Duel.Recycles!=DuelSeenRecycle)
         {
+            SettleChain(); // el descarte vuelve entero al mazo, también lo retenido
             DuelSeenRecycle=Duel.Recycles;bDuelRecycling=true;DuelRecycleTime=0;bDuelShuffleStarted=false;
             DuelRewindEnd=FHookRevealMotion::RewindDuration+.08f+FMath::Max(0,Controller->ActionDiscardIds.Num()-1)*FHookRevealMotion::RewindStagger;
             Controller->StartActionRestock();
@@ -46,7 +47,7 @@
         Deal.bStarted=true;Deal.bDealing=false;Deal.bRestocking=false;
         Deal.DrawPile=Duel.Draw;
         // Keep the discard snapshot until its rewind has actually completed.
-        if(!bDuelRecycling)Deal.Discard=Duel.Discard;
+        if(!bDuelRecycling)Deal.Discard=SettledDiscard();
         PlayerView=Duel.ViewFor(LocalPlayer);State.Hand=PlayerView.OwnHand;
         // Only cards still returning from the discard wait; existing hand cards remain visible.
         if(bDuelRecycling)for(int32 Id:Controller->ActionDiscardIds)State.Hand.Remove(Id);
@@ -56,17 +57,19 @@
     }
     void StartDuel()
     {
+        DropChain();
         Controller->ResetMatchPresentation();
         int32 Seed=GetTypeHash(FGuid::NewGuid());
         FParse::Value(FCommandLine::Get(),TEXT("HookMatchSeed="),Seed);
         Controller->GetBulletRulesState()=FHookBulletDeckState(Seed^65537);
         UE_LOG(LogTemp,Display,TEXT("HOC_MATCH seed=%d players=%d difficulty=%d rules=v0.5-simulation-port-20261005"),Seed,BotCount+1,BotDifficulty);
         Duel=FHookLocalDuel(Seed,BotCount+1,BotDifficulty);Duel.Bullets=&Controller->GetBulletRulesState();BulletSeenRevision=0;MenuScreen=0;bDuel=true;ResetFalls();bVictoryLog=false;bDuelPendingShot=false;bDuelRecycling=false;DuelSeenRecycle=0;InspectSlot=INDEX_NONE;
-        for(int32 P=0;P<6;++P){PreviousWounds[P]=WoundDelta[P]=0;WoundChanged[P]=-100;PreviousNoTarget[P]=false;NoTargetLost[P]=-100;}PreviousTarget=INDEX_NONE;AimChanged=-100;LastVisualTurn=INDEX_NONE;DieFxTime=-100;SeenActionSerial=0;FlightCard=INDEX_NONE;ActionFlightTime=-100;for(int32 P=0;P<6;++P){PreviousStateBits[P]=0;StateFxTime[P]=-100;}
-        FeedOffset=FeedSeen=0;bFeedExpanded=false;FeedSlide=0;bLogHidden=true;StackOffset=0;StackInspectSerial=INDEX_NONE;ResetStackView();BlastSeen=0;BlastAt=-100;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();ResetSounds();ResetDuelView();
+        for(int32 P=0;P<6;++P){PreviousWounds[P]=WoundDelta[P]=0;WoundChanged[P]=-100;PreviousNoTarget[P]=false;NoTargetLost[P]=-100;}PreviousTarget=INDEX_NONE;AimChanged=-100;LastVisualTurn=INDEX_NONE;DieFxTime=-100;for(int32 P=0;P<6;++P){PreviousStateBits[P]=0;StateFxTime[P]=-100;}
+        FeedOffset=FeedSeen=0;bFeedExpanded=false;FeedSlide=0;bLogHidden=true;ResetStackView();TableRow.Reset();BlastSeen=0;BlastAt=-100;bEndRequested=false;bShowHelp=false;bPauseMenu=false;HandSelection.Reset();State.Cancel();SyncDuel();ResetSounds();ResetDuelView();
     }
     void ExitDuel()
     {
+        DropChain();
         Controller->ResetMatchPresentation();MenuScreen=1;MenuFocus=0;bDuel=false;bDuelPendingShot=false;bDuelRecycling=false;
         Deal=FHookInitialDealState(2,GetTypeHash(FGuid::NewGuid()));State.Cancel();State.Hand.Reset();Hovered=INDEX_NONE;InspectSlot=INDEX_NONE;
         SoundQueue.Reset();Sfx(TEXT("UiBack"),.6f); // lo pendiente de la partida cerrada ya no suena
@@ -75,6 +78,7 @@
     void TickDuel(float Delta)
     {
         if(!bDuel||bShowHelp||bPauseMenu)return;
+        if(bEndRequested&&PlayToEnd())return;
         if(!Controller->IsDieRolling()&&!Duel.RollFaces.IsEmpty())
         {if(Controller->ShowRuleDie(Duel.RollFaces[0]))Duel.RollFaces.RemoveAt(0);}
         if(bDuelRecycling)
@@ -82,7 +86,7 @@
             DuelRecycleTime+=Delta;
             if(!bDuelShuffleStarted&&DuelRecycleTime>=DuelRewindEnd){bDuelShuffleStarted=true;Controller->ShuffleActions();}
             if(DuelRecycleTime>=DuelRewindEnd+FHookShuffleMotion::Duration+.08f)
-            {Controller->FinishActionRestock();Controller->ReconcileActionDiscard(Duel.Discard);bDuelRecycling=false;SyncDuel();}
+            {Controller->FinishActionRestock();Controller->ReconcileActionDiscard(SettledDiscard());bDuelRecycling=false;SyncDuel();}
         }
         if(bDuelPendingShot&&!Controller->IsBulletRestocking())
         {
@@ -94,13 +98,14 @@
         // Advance only the bot who owns the current decision.
         // Con el ratón sobre el historial o las acciones pendientes el bot espera para que leas, pero como mucho
         // HoverHoldMax por decisión: tras pulsar un botón el ratón suele quedar ahí y el juego parecía colgado.
-        const int32 HoverKey=Duel.DecisionPlayer()*64+int32(Duel.Phase)+Duel.Stack.Num()*4096;
+        // En una ronda de respuestas cuenta la ronda entera, no cada jugador que pasa.
+        const int32 HoverKey=(FHookUiAdvancePolicy::SharedWait(Duel)?0:Duel.DecisionPlayer()+1)*64+int32(Duel.Phase)+Duel.Stack.Num()*4096;
         if(HoverKey!=HoverHoldKey){HoverHoldKey=HoverKey;HoverHold=0;}
         bool Reading=OverFeed(AimMouse)||OverStack(AimMouse);
         if(Reading&&!IsLocalDecision()){HoverHold+=Delta;if(HoverHold>HoverHoldMax)Reading=false;}
-        if(!Busy()&&!IsLocalDecision()&&Duel.Phase!=EHookDuelPhase::Finished&&InspectSlot==INDEX_NONE&&!Reading&&!BlastHolding()&&!RevealHolding())
+        if(!Busy()&&!IsLocalDecision()&&Duel.Phase!=EHookDuelPhase::Finished&&InspectSlot==INDEX_NONE&&!Reading&&!BlastHolding()&&!RevealHolding()&&!ChainBlocksShot())
         {
-            RivalDelay-=bAutoPlay?Delta*AutoPlaySpeed:Delta;
+            RivalDelay-=Delta*TablePace();
             if(RivalDelay<=0)
             {
                 const int32 Rival=Duel.DecisionPlayer();
@@ -133,11 +138,16 @@
             Duel.Resolve(Player);
             SyncDuel();return;
         }
-        Duel.Continue(Player);SyncDuel();
+        const EHookDuelPhase Was=Duel.Phase;const int32 Cards=Duel.Stack.Num(),Seen=Duel.EventSerial;
+        Duel.Continue(Player);
+        // Alguien pasó y no cambió nada en la mesa: no hay animación que esperar antes del siguiente.
+        const bool Quiet=(Was==EHookDuelPhase::Response||Was==EHookDuelPhase::RevealResponse)&&Duel.Phase==Was&&Duel.Stack.Num()==Cards&&Duel.EventSerial==Seen;
+        SyncDuel();if(Quiet)DiscardRemaining=0;
     }
     FString DuelPrimaryLabel() const
     {
         if(!bDuel)return TEXT("Iniciar partida");
+        if(!IsLocalDecision()&&(Duel.Phase==EHookDuelPhase::Response||Duel.Phase==EHookDuelPhase::RevealResponse))return TEXT("Esperando respuestas…");
         if(Duel.Phase!=EHookDuelPhase::Finished&&!IsLocalDecision())return FString::Printf(TEXT("Esperando a %s…"),*Who(Duel.DecisionPlayer()));
         switch(Duel.Phase)
         {

@@ -10,7 +10,7 @@
     // tamaño de la escena, la pantalla se arma alrededor; pasado el tiempo de lectura (RevealLength) baja a la pila
     // de descarte (RevealDrop). Mientras tanto la carta 3D de la mesa está oculta (SetRevealOverlay).
     float RevealHoldEnd=0;
-    float RevealLength() const {return DuelCamera==2?1.4f:2.4f;}
+    float RevealLength() const {return (DuelCamera==2?1.4f:2.4f)/TableSpeed();}
     float RevealRise() const {return DuelCamera==2?.45f:.7f;}
     float RevealDrop() const {return bRevealToDuel?(DuelCamera==2?.45f:.75f):DuelCamera==2?.35f:.55f;}
     // 22/12/2026 (pedido del usuario): si la bala abre un duelo, la escena no termina y empieza otra. La carta vuela de aquí a su
@@ -20,6 +20,7 @@
     {
         bRevealExit=true;bRevealToDuel=InDefenseFlow()&&(Duel.Target==LocalPlayer||DuelCamera!=1);
         if(!bRevealToDuel)return;
+        bChainBullet=true;
         LayoutDuelRow(0);DuelZoom=FMath::Max(DuelZoom,.4f); // tapado por la escena: al disolverse, la mesa ya se está acercando
         UE_LOG(LogTemp,Display,TEXT("HOC_REVEAL_MOMENT to_duel type=%d target=%d"),RevealType,Duel.Target);
     }
@@ -70,7 +71,7 @@
             }
         }
         if(bRevealActive)RevealAlpha=FMath::Min(1.f,RevealAlpha+Delta/.06f);
-        if(Controller.IsValid())Controller->SetRevealOverlay(RevealHolding());
+        if(Controller.IsValid())Controller->SetRevealOverlay(RevealHolding()||BulletInPlay());
     }
 
     // --- Dibujo ---

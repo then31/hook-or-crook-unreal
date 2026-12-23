@@ -58,7 +58,7 @@
         else if(!bDuel||Flow||BlastHolding()||TableAiming()||HandChoosing()||HasActionChoice()||InspectSlot!=INDEX_NONE||RevealHolding()
             ||Duel.Phase==EHookDuelPhase::Revealing||Duel.Phase==EHookDuelPhase::Finished)DuelHold=0;
         else DuelHold=FMath::Max(0.f,DuelHold-Delta);
-        const bool Open=Wanted||DuelHold>0;
+        const bool Open=Wanted||DuelHold>0;bDuelOpen=Open;
         DuelZoom=FMath::Clamp(DuelZoom+(Open?1.f:-1.f)*Delta/(Quick?.25f:.5f),0.f,1.f);
         if(Flow)
         {
@@ -82,11 +82,11 @@
     // Cartas del duelo: entran al jugarse y el registro dice si se resolvieron o las canceló Outlawed.
     void ObserveDuelRow()
     {
-        if(Duel.Phase==EHookDuelPhase::Revealing||Duel.Turn!=DuelRowTurn){ResetDuelRow();DuelRowTurn=Duel.Turn;}
+        if(Duel.Phase==EHookDuelPhase::Revealing||Duel.Turn!=DuelRowTurn){if(Duel.Stack.IsEmpty()&&!HeldDiscards.IsEmpty())LaunchChain(true);ResetDuelRow();DuelRowTurn=Duel.Turn;}
         // Otro objetivo de la misma bala empieza con la mesa limpia; un desvío conserva la cadena de cartas.
         if(InDefenseFlow())
         {
-            if(DuelRowTarget!=INDEX_NONE&&DuelRowTarget!=Duel.Target&&ShotSender()==INDEX_NONE)DuelRow.Reset();
+            if(DuelRowTarget!=INDEX_NONE&&DuelRowTarget!=Duel.Target&&ShotSender()==INDEX_NONE){if(Duel.Stack.IsEmpty())LaunchChain(false);DuelRow.Reset();}
             DuelRowTarget=Duel.Target;
         }
         const bool Reaction=InDefenseFlow()||(Duel.Phase==EHookDuelPhase::Response&&Duel.WindowPhase==EHookDuelPhase::RevealResponse);
@@ -204,13 +204,14 @@
         float Px=156;FSlateFontInfo TF=Pirata(Px);while(Px>80&&Measure(DuelTitleText,TF).X>1900){Px-=4;TF=Pirata(Px);}
         GlowText(G,E,L+2,DuelTitleText,TF,1920,66+KS.Y+2,Hex(TEXT("FFF4DE")),Hex(TEXT("4A0D08")),9,Hex(TEXT("D8402A")),15,A);
         // Bala revelada (la textura lleva margen para el brillo: 768 → 928). Mientras llega volando la dibuja la escena.
-        if(!bRevealActive&&BulletFaceBrushes.IsValidIndex(DuelBullet)&&BulletFaceBrushes[DuelBullet].GetResourceObject())
+        const bool BulletGone=!bChainBullet&&!InDefenseFlow(); // ya va camino de su pila
+        if(!bRevealActive&&!BulletGone&&BulletFaceBrushes.IsValidIndex(DuelBullet)&&BulletFaceBrushes[DuelBullet].GetResourceObject())
         {
             const FVector2D S=FVector2D(928,1216)*(DuelBulletW/768.f)*(.8f+.2f*A);
             FSlateDrawElement::MakeBox(E,L+4,G.ToPaintGeometry(S,FSlateLayoutTransform(DuelBulletPos-S*.5f),FSlateRenderTransform(TQuat2<float>(FMath::DegreesToRadians(-3.f))),FVector2f(.5f,.5f)),&BulletFaceBrushes[DuelBullet],ESlateDrawEffect::None,FLinearColor(1,1,1,A));
         }
         const int32 First=FMath::Max(0,DuelRow.Num()-8);
-        for(int32 I=First;I<DuelRow.Num();++I)DrawDuelCard(G,E,L+5+(I-First)*3,DuelRow[I],I+1<DuelRow.Num(),A);
+        for(int32 I=First;I<DuelRow.Num();++I)DrawDuelCard(G,E,L+5+(I-First)*3,DuelRow[I],I+1<DuelRow.Num()?38.f:0.f,A);
         if(InDefenseFlow())
         {
             if(!DuelPicking()&&DuelDef==LocalPlayer&&(Duel.Phase==EHookDuelPhase::Defense||Duel.Phase==EHookDuelPhase::AwaitDefense||Duel.Phase==EHookDuelPhase::RevealResponse))DrawDefenseChips(G,E,L+5,A);
@@ -234,7 +235,7 @@
             GlowText(G,E,L+29,DuelOutcome,Pirata(150),1920+DuelSide[DuelOutcomePlayer]*DuelFigureX,600-60*OT,Hex(TEXT("E6FAFD")),Hex(TEXT("08262C")),9,Hex(TEXT("4FB8C9")),18,A*FMath::Min(1.f,(1-OT)*2.5f));
         DrawTopButtons(G,E,L+8,false);
     }
-    void DrawDuelCard(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FDuelCard& C,bool bCovered,float A) const
+    void DrawDuelCard(const FGeometry& G,FSlateWindowElementList& E,int32 L,const FDuelCard& C,float Cover,float A,float Size=1.f,bool bFocus=false,bool bName=true) const
     {
         const int32 Type=FMath::Clamp(C.Card/4,0,16);if(!HandBrushes.IsValidIndex(Type)||C.Pos.X<0)return;
         const float Age=float(AnimationTime-C.Born),Since=float(AnimationTime-C.Changed);
@@ -243,39 +244,42 @@
         FVector2D Pos=FMath::Lerp(C.From,C.Pos,In)+FVector2D(0,-150*FMath::Sin(PI*In));
         float Scale=FMath::Lerp(.45f,1.f,In)*(1.f+.12f*FMath::Max(0.f,1.f-FMath::Abs(Age-.5f)/.12f)),Alpha=A*FMath::Min(1.f,Age/.12f);
         const bool Cut=C.State==2;const float Gone=Cut?DuelSmooth(Since/.6f):0.f; // anulada: se apaga y se encoge un poco en su sitio
-        Scale*=1.f-.06f*Gone;
+        Scale*=(1.f-.06f*Gone)*Size;const bool bCovered=Cover>0;
         const bool Option=DuelPicking()&&Duel.ChoiceOptions.Contains(C.Serial),Over=Option&&DuelPickAt(AimMouse)==C.Serial;
-        if(Over)Scale*=1.07f;
-        const float Angle=FMath::DegreesToRadians((C.Serial%2?2.2f:-1.6f)+(1-In)*(C.From.X<1920?-28.f:28.f));
+        if(Over||bFocus)Scale*=1.07f;
+        const float Angle=FMath::DegreesToRadians((!bName?0.f:C.Serial%2?2.2f:-1.6f)+(1-In)*(C.From.X<1920?-28.f:28.f));
         const FSlateRenderTransform Turn{TQuat2<float>(Angle)};const FVector2D S=FVector2D(DuelCardW,DuelCardH)*Scale;
         auto Box=[&](int32 Layer,FVector2D Grow,const FSlateBrush* B,FLinearColor Tint)
         {FSlateDrawElement::MakeBox(E,Layer,G.ToPaintGeometry(S+Grow*2,FSlateLayoutTransform(Pos-S*.5f-Grow),Turn,FVector2f(.5f,.5f)),B,ESlateDrawEffect::None,Tint);};
         const FLinearColor Edge=Over?Hex(TEXT("FF4A38")):C.State==0?Hex(TEXT("E8B84A")):C.State==1?Hex(TEXT("4FB8C9")):FMath::Lerp(Hex(TEXT("D8402A")),Hex(TEXT("6B645C")),Gone);
         // Pendiente late en dorado; al funcionar destella en turquesa.
         const float Halo=Over?.24f:C.State==0?.10f+.05f*FMath::Sin(float(AnimationTime)*4.f):C.State==1?.26f*FMath::Max(0.f,1.f-Since/.9f):0.f;
-        Box(L,FVector2D(26,30),&CardFrameBrush,FLinearColor(0,0,0,.22f*Alpha));
-        if(Halo>0)for(int32 K=4;K>=1;--K)Box(L,FVector2D(K*13.f,K*13.f),&CardFrameBrush,FLinearColor(Edge.R,Edge.G,Edge.B,Halo*Alpha));
-        Box(L,FVector2D(8,8),&CardFrameBrush,FLinearColor(Edge.R,Edge.G,Edge.B,(C.State==1?.75f:1.f)*Alpha));
+        Box(L,FVector2D(26,30)*Size,&CardFrameBrush,FLinearColor(0,0,0,.22f*Alpha));
+        if(Halo>0)for(int32 K=4;K>=1;--K)Box(L,FVector2D(K*13.f,K*13.f)*Size,&CardFrameBrush,FLinearColor(Edge.R,Edge.G,Edge.B,Halo*Alpha));
+        Box(L,FVector2D(8,8)*FMath::Max(.6f,Size),&CardFrameBrush,FLinearColor(Edge.R,Edge.G,Edge.B,(C.State==1?.75f:1.f)*Alpha));
         const TArray<FSlateBrush>& Faces=Cut&&HandDimBrushes.IsValidIndex(Type)&&HandDimBrushes[Type].GetResourceObject()?HandDimBrushes:HandBrushes;
         Box(L+1,FVector2D::ZeroVector,&Faces[Type],FLinearColor(1,1,1,Alpha));
         if(Cut)Box(L+1,FVector2D::ZeroVector,&CutVeilBrush,Hex(TEXT("B8B2AA"),.24f*Gone*Alpha));
         if(In<.95f)return;
         // Quién la jugó, sobre la parte que siempre queda a la vista, y qué fue de ella.
-        const float LabelX=Pos.X-(bCovered?38.f:0.f),Tick=C.State==1?46.f:0.f;
-        const FString Name=C.Actor==LocalPlayer?FString(TEXT("Tú")):Who(C.Actor);const FSlateFontInfo NF=Barlow(38,700);const FVector2D NS=Measure(Name,NF);
-        const float LW=NS.X+Tick+40,NX=LabelX-LW*.5f+20;
-        const FBox2D Label(FVector2D(LabelX-LW*.5f,Pos.Y+S.Y*.5f-NS.Y-4),FVector2D(LabelX+LW*.5f,Pos.Y+S.Y*.5f+8));
-        MomentBox(G,E,L+2,Label,C.State==1?ChipStopBrush:MomentPanelBrush,Alpha);
-        TextAt(G,E,L+2,Name,NF,FVector2D(NX+Tick,Label.GetCenter().Y-NS.Y*.5f),Cut?Hex(TEXT("A89F96"),Alpha):Hex(TEXT("FFF4DE"),Alpha));
-        if(C.State==1){const FVector2D M(NX+14,Label.GetCenter().Y);SignalLines(G,E,L+2,{M+FVector2D(-14,1),M+FVector2D(-4,12),M+FVector2D(16,-12)},Hex(TEXT("A6E4EE"),Alpha),6);}
+        const float LabelX=Pos.X-Cover,Tick=C.State==1?46.f:0.f;
+        if(bName)
+        {
+            const FString Name=C.Actor==LocalPlayer?FString(TEXT("Tú")):Who(C.Actor);const FSlateFontInfo NF=Barlow(38,700);const FVector2D NS=Measure(Name,NF);
+            const float LW=NS.X+Tick+40,NX=LabelX-LW*.5f+20;
+            const FBox2D Label(FVector2D(LabelX-LW*.5f,Pos.Y+S.Y*.5f-NS.Y-4),FVector2D(LabelX+LW*.5f,Pos.Y+S.Y*.5f+8));
+            MomentBox(G,E,L+2,Label,C.State==1?ChipStopBrush:MomentPanelBrush,Alpha);
+            TextAt(G,E,L+2,Name,NF,FVector2D(NX+Tick,Label.GetCenter().Y-NS.Y*.5f),Cut?Hex(TEXT("A89F96"),Alpha):Hex(TEXT("FFF4DE"),Alpha));
+            if(C.State==1){const FVector2D M(NX+14,Label.GetCenter().Y);SignalLines(G,E,L+2,{M+FVector2D(-14,1),M+FVector2D(-4,12),M+FVector2D(16,-12)},Hex(TEXT("A6E4EE"),Alpha),6);}
+        }
         if(Cut)
         {
             // La cruz marca el golpe y se va; queda el sello.
             const float Draw=FMath::Clamp(Since/.22f,0.f,1.f),Cross=Alpha*(1.f-.85f*FMath::Clamp((Since-.7f)/.5f,0.f,1.f));const FVector2D H=S*.36f;
-            SignalLines(G,E,L+2,{Pos-H,Pos-H+H*2*Draw},Hex(TEXT("FF4A38"),Cross),13);
-            SignalLines(G,E,L+2,{Pos+FVector2D(H.X,-H.Y),Pos+FVector2D(H.X-2*H.X*Draw,-H.Y+2*H.Y*Draw)},Hex(TEXT("FF4A38"),Cross),13);
-            const FString Seal=TEXT("ANULADA");const FSlateFontInfo SF=SpacedBarlow(bCovered?24:32,700);const FVector2D SS=Measure(Seal,SF);const float SA=Alpha*Gone;
-            const FVector2D SC(LabelX,Pos.Y-S.Y*.5f+46);MomentBox(G,E,L+2,FBox2D(SC-SS*.5f-FVector2D(16,8),SC+SS*.5f+FVector2D(16,8)),SealBrush,SA);
+            SignalLines(G,E,L+2,{Pos-H,Pos-H+H*2*Draw},Hex(TEXT("FF4A38"),Cross),13*FMath::Max(.6f,Size));
+            SignalLines(G,E,L+2,{Pos+FVector2D(H.X,-H.Y),Pos+FVector2D(H.X-2*H.X*Draw,-H.Y+2*H.Y*Draw)},Hex(TEXT("FF4A38"),Cross),13*FMath::Max(.6f,Size));
+            const FString Seal=TEXT("ANULADA");const FSlateFontInfo SF=SpacedBarlow(!bName?FMath::RoundToInt(40*Size):bCovered?24:32,700);const FVector2D SS=Measure(Seal,SF);const float SA=Alpha*Gone;
+            const FVector2D SC(LabelX,bName?Pos.Y-S.Y*.5f+46:Pos.Y+S.Y*.5f-34*Size-8);MomentBox(G,E,L+2,FBox2D(SC-SS*.5f-FVector2D(16,8),SC+SS*.5f+FVector2D(16,8)),SealBrush,SA);
             TextAt(G,E,L+2,Seal,SF,SC-SS*.5f,Hex(TEXT("E4DCD2"),SA));
         }
     }
@@ -287,7 +291,7 @@
         if(!Duel.Alive(P))States.Add(CastInfo(CastOf(P)).bFeminine?TEXT("Eliminada"):TEXT("Eliminado"));
         else {if(Duel.Shield[P])States.Add(TEXT("Escudo"));if(Duel.Poison[P])States.Add(TEXT("Veneno"));if(Duel.Frozen[P]>0)States.Add(TEXT("Congelación"));if(Duel.NoTarget[P])States.Add(TEXT("No target"));}
         const float X=1920+(bDefender?1:-1)*DuelFigureX,W=540,H=States.IsEmpty()?222:272,Y=1010;
-        const FBox2D R(FVector2D(X-W*.5f,Y),FVector2D(X+W*.5f,Y+H));MomentBox(G,E,L,R,bDefender?MomentPanelBrush:PlateTargetBrush,A);
+        const FBox2D R(FVector2D(X-W*.5f,Y),FVector2D(X+W*.5f,Y+H));MomentBox(G,E,L,R,bDefender?PlateDefendBrush:PlateTargetBrush,A);
         const FString Role=bDefender?TEXT("SE DEFIENDE"):TEXT("ATACA");const FSlateFontInfo RF=SpacedBarlow(30,700);
         TextAt(G,E,L+1,Role,RF,FVector2D(X-Measure(Role,RF).X*.5f,Y+14),bDefender?Hex(TEXT("A6E4EE"),A):Hex(TEXT("FF8A70"),A));
         const FString Name=CastInfo(CastOf(P)).Name;const FSlateFontInfo NF=Pirata(70),MF=SpacedBarlow(34,700);

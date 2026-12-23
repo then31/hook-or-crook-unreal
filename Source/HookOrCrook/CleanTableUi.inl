@@ -237,9 +237,9 @@
     }
     static bool OverPauseButton(FVector2D P){return MenuButtonRect().IsInside(P);}
     void SetPause(bool Open){bPauseMenu=Open;PauseFocus=0;Hovered=INDEX_NONE;AutoAdvanceWait=0;}
-    static constexpr int32 PauseRows=8;
-    static float PauseRowTop(int32 I){return 708.f+I*131.f;}
-    static constexpr float PauseRowH=106;
+    static constexpr int32 PauseRows=9;
+    static float PauseRowTop(int32 I){return 706.f+I*118.f;}
+    static constexpr float PauseRowH=98;
     int32 PauseAt(FVector2D P) const
     {
         if(P.X<1420||P.X>2420)return INDEX_NONE;
@@ -251,12 +251,13 @@
         if(I>0)Sfx(TEXT("UiClick"),.6f);
         if(I==0)SetPause(false);
         else if(I==1)ToggleManual();
-        else if(I==2)SetDuelCamera((DuelCamera+1)%3);
-        else if(I==3)SetEffectsStep((EffectsStep()+1)%(VolumeSteps+1));
-        else if(I==4)SetMusicStep((MusicStep()+1)%(VolumeSteps+1));
-        else if(I==5)bShowHelp=true;
-        else if(I==6){SetPause(false);ExitDuel();}
-        else if(I==7)UKismetSystemLibrary::QuitGame(Controller.Get(),Controller.Get(),EQuitPreference::Quit,false);
+        else if(I==2)SetPaceStep((PaceStep+1)%3);
+        else if(I==3)SetDuelCamera((DuelCamera+1)%3);
+        else if(I==4)SetEffectsStep((EffectsStep()+1)%(VolumeSteps+1));
+        else if(I==5)SetMusicStep((MusicStep()+1)%(VolumeSteps+1));
+        else if(I==6)bShowHelp=true;
+        else if(I==7){SetPause(false);ExitDuel();}
+        else if(I==8)UKismetSystemLibrary::QuitGame(Controller.Get(),Controller.Get(),EQuitPreference::Quit,false);
     }
     void DrawPauseButton(const FGeometry& G,FSlateWindowElementList& E,int32 L) const
     {
@@ -272,7 +273,7 @@
         auto Centered=[&](int32 Layer,const FString& T,const FSlateFontInfo& F,float CenterY,FLinearColor C){const FVector2D S=Measure(T,F);TextAt(G,E,Layer,T,F,FVector2D(1920-S.X*.5f,CenterY-S.Y*.5f),C);};
         Centered(L+2,TEXT("La partida espera por ti"),Barlow(42,500),652,Hex(TEXT("D9C3A0")));
         Centered(L+2,TEXT("Asistido: continúa solo cuando no tienes respuestas legales"),Barlow(32,500),1806,Hex(TEXT("A8916E")));
-        const FString Labels[]={TEXT("Continuar partida"),bManualControl?TEXT("Control manual · F"):TEXT("Avance asistido · F"),FString::Printf(TEXT("Cámara de duelo · %s"),DuelCameraLabel(DuelCamera)),FString::Printf(TEXT("Volumen de efectos · %s"),*EffectsLabel(EffectsStep())),FString::Printf(TEXT("Volumen de música · %s"),*MusicLabel(MusicStep())),TEXT("Ayuda y controles · F1"),TEXT("Volver al menú principal"),TEXT("Salir del juego")};
+        const FString Labels[]={TEXT("Continuar partida"),bManualControl?TEXT("Control manual · F"):TEXT("Avance asistido · F"),FString::Printf(TEXT("Velocidad · %s"),PaceLabel(PaceStep)),FString::Printf(TEXT("Cámara de duelo · %s"),DuelCameraLabel(DuelCamera)),FString::Printf(TEXT("Volumen de efectos · %s"),*EffectsLabel(EffectsStep())),FString::Printf(TEXT("Volumen de música · %s"),*MusicLabel(MusicStep())),TEXT("Ayuda y controles · F1"),TEXT("Volver al menú principal"),TEXT("Salir del juego")};
         for(int32 I=0;I<PauseRows;++I)
         {
             const bool Focus=PauseFocus==I;const FBox2D R(FVector2D(1420,PauseRowTop(I)),FVector2D(2420,PauseRowTop(I)+PauseRowH));
